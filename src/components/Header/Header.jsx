@@ -1,0 +1,630 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AirbnbLogo,
+  CloseIcon,
+  ExperiencesIcon3D,
+  GlobeIcon,
+  HamburgerIcon,
+  HomesIcon3D,
+  SearchIcon,
+  ServicesIcon3D,
+} from '../icons/AirbnbIcons';
+import { DestinationPopover } from './DestinationPopover';
+import { CalendarPopover } from './CalendarPopover';
+import { GuestsPopover } from './GuestsPopover';
+import './Header.css';
+
+function formatShortDate(date) {
+  if (!date) return '';
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+export function Header({
+  activePillar,
+  onChangePillar,
+  searchState,
+  onUpdateSearch,
+  onSubmitSearch,
+  onResetHome,
+  isCompact,
+  wishlistCount,
+  tripsCount,
+  currentUser,
+  onOpenAuth,
+  onLogout,
+  onOpenHost,
+  onOpenLanguage,
+  onOpenSaved,
+  onOpenTrips,
+  onShowToast,
+}) {
+  const [activeField, setActiveField] = useState(null); // null | 'where' | 'checkin' | 'checkout' | 'who'
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [forceExpanded, setForceExpanded] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  const wrapperRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const showExpandedSearch = !isCompact || forceExpanded || activeField !== null;
+
+  useEffect(() => {
+    function handleOutside(e) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setActiveField(null);
+        setForceExpanded(false);
+      }
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false);
+      }
+    }
+    function handleKey(e) {
+      if (e.key === 'Escape') {
+        setActiveField(null);
+        setForceExpanded(false);
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
+
+  const totalGuests = (searchState.guests.adults || 0) + (searchState.guests.children || 0);
+  const guestLabel = (() => {
+    if (totalGuests === 0 && !searchState.guests.infants && !searchState.guests.pets) {
+      return '';
+    }
+    const parts = [];
+    if (totalGuests > 0) parts.push(`${totalGuests} guest${totalGuests > 1 ? 's' : ''}`);
+    if (searchState.guests.infants > 0) {
+      parts.push(`${searchState.guests.infants} infant${searchState.guests.infants > 1 ? 's' : ''}`);
+    }
+    if (searchState.guests.pets > 0) {
+      parts.push(`${searchState.guests.pets} pet${searchState.guests.pets > 1 ? 's' : ''}`);
+    }
+    return parts.join(', ');
+  })();
+
+  const isHomes = activePillar === 'homes';
+
+  function handleSearchClick(e) {
+    e.stopPropagation();
+    setActiveField(null);
+    setForceExpanded(false);
+    onSubmitSearch();
+  }
+
+  return (
+    <>
+      {forceExpanded && isCompact && (
+        <div
+          className="ab-header-backdrop"
+          onClick={() => {
+            setActiveField(null);
+            setForceExpanded(false);
+          }}
+        />
+      )}
+      <header
+        ref={wrapperRef}
+        className={`ab-header ${showExpandedSearch ? 'is-expanded' : 'is-compact'}`}
+      >
+        <div className="ab-container ab-header-inner">
+          {/* Desktop Top Navigation Row */}
+          <div className="ab-header-top">
+            <button
+              type="button"
+              className="ab-logo-btn"
+              aria-label="Airbnb homepage"
+              onClick={() => {
+                setActiveField(null);
+                setForceExpanded(false);
+                onResetHome();
+              }}
+            >
+              <AirbnbLogo showWordmark />
+            </button>
+
+            {/* Center: Compact pill when scrolled OR 3 Pillar Tabs when expanded */}
+            {!showExpandedSearch ? (
+              <div className="ab-compact-pill" role="search">
+                <button
+                  type="button"
+                  className="ab-compact-seg"
+                  onClick={() => {
+                    setForceExpanded(true);
+                    setActiveField('where');
+                  }}
+                >
+                  <span className="ab-compact-home-dot" aria-hidden="true">
+                    <HomesIcon3D size={22} />
+                  </span>
+                  <span>{searchState.where || 'Anywhere'}</span>
+                </button>
+                <span className="ab-compact-sep" />
+                <button
+                  type="button"
+                  className="ab-compact-seg"
+                  onClick={() => {
+                    setForceExpanded(true);
+                    setActiveField('checkin');
+                  }}
+                >
+                  <span>
+                    {searchState.checkIn && searchState.checkOut
+                      ? `${formatShortDate(searchState.checkIn)} – ${formatShortDate(searchState.checkOut)}`
+                      : 'Any week'}
+                  </span>
+                </button>
+                <span className="ab-compact-sep" />
+                <button
+                  type="button"
+                  className="ab-compact-seg is-muted"
+                  onClick={() => {
+                    setForceExpanded(true);
+                    setActiveField('who');
+                  }}
+                >
+                  <span>{guestLabel || 'Add guests'}</span>
+                  <span className="ab-compact-search-circle" aria-hidden="true">
+                    <SearchIcon size={12} strokeWidth={3} />
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <nav className="ab-pillar-tabs" aria-label="Primary categories">
+                <button
+                  type="button"
+                  className={`ab-pillar-tab ${activePillar === 'homes' ? 'is-active' : ''}`}
+                  onClick={() => onChangePillar('homes')}
+                >
+                  <span className="ab-pillar-icon">
+                    <HomesIcon3D size={34} />
+                  </span>
+                  <span className="ab-pillar-label">Homes</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`ab-pillar-tab ${activePillar === 'experiences' ? 'is-active' : ''}`}
+                  onClick={() => onChangePillar('experiences')}
+                >
+                  <span className="ab-pillar-icon">
+                    <ExperiencesIcon3D size={34} />
+                    <span className="ab-new-badge">NEW</span>
+                  </span>
+                  <span className="ab-pillar-label">Experiences</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`ab-pillar-tab ${activePillar === 'services' ? 'is-active' : ''}`}
+                  onClick={() => onChangePillar('services')}
+                >
+                  <span className="ab-pillar-icon">
+                    <ServicesIcon3D size={34} />
+                    <span className="ab-new-badge">NEW</span>
+                  </span>
+                  <span className="ab-pillar-label">Services</span>
+                </button>
+              </nav>
+            )}
+
+            {/* Right Actions */}
+            <div className="ab-header-right">
+              <button type="button" className="ab-host-link" onClick={onOpenHost}>
+                Become a host
+              </button>
+
+              <button
+                type="button"
+                className="ab-circle-icon-btn"
+                aria-label="Choose language and currency"
+                onClick={onOpenLanguage}
+              >
+                <GlobeIcon size={16} />
+              </button>
+
+              <div className="ab-menu-wrap" ref={menuRef}>
+                <button
+                  type="button"
+                  className="ab-user-menu-btn"
+                  aria-label="Account menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                >
+                  <HamburgerIcon size={16} />
+                  {currentUser ? (
+                    <span className="ab-user-initial">{currentUser.name.charAt(0).toUpperCase()}</span>
+                  ) : null}
+                </button>
+
+                {menuOpen && (
+                  <div className="ab-account-dropdown" role="menu">
+                    {currentUser ? (
+                      <>
+                        <div className="ab-dropdown-user">
+                          <strong>{currentUser.name}</strong>
+                          <span>{currentUser.contact}</span>
+                        </div>
+                        <div className="ab-dropdown-divider" />
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item is-bold"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenAuth('login');
+                          }}
+                        >
+                          Log in or sign up
+                        </button>
+                        <div className="ab-dropdown-divider" />
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenSaved();
+                      }}
+                    >
+                      <span>Wishlists</span>
+                      {wishlistCount > 0 && <span className="ab-count-pill">{wishlistCount}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenTrips();
+                      }}
+                    >
+                      <span>Trips</span>
+                      {tripsCount > 0 && <span className="ab-count-pill">{tripsCount}</span>}
+                    </button>
+                    <div className="ab-dropdown-divider" />
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenHost();
+                      }}
+                    >
+                      Airbnb your home
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenLanguage();
+                      }}
+                    >
+                      Language &amp; currency (₹ INR)
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onShowToast('AirCover 24×7 India Help Centre is available on all bookings.');
+                      }}
+                    >
+                      Help Centre
+                    </button>
+                    {currentUser && (
+                      <>
+                        <div className="ab-dropdown-divider" />
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onLogout();
+                          }}
+                        >
+                          Log out
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop Expanded Segmented Search Pill */}
+          {showExpandedSearch && (
+            <div className="ab-search-row">
+              <div className={`ab-search-pill ${activeField ? 'has-active' : ''}`}>
+                {/* WHERE */}
+                <div
+                  className={`ab-seg ab-seg-where ${activeField === 'where' ? 'is-focused' : ''}`}
+                  onClick={() => setActiveField('where')}
+                >
+                  <label htmlFor="ab-where-input" className="ab-seg-label">
+                    Where
+                  </label>
+                  <div className="ab-where-input-row">
+                    <input
+                      id="ab-where-input"
+                      type="text"
+                      className="ab-where-input"
+                      placeholder="Search destinations"
+                      value={searchState.where}
+                      onFocus={() => setActiveField('where')}
+                      onChange={(e) => onUpdateSearch({ where: e.target.value })}
+                    />
+                    {searchState.where && (
+                      <button
+                        type="button"
+                        className="ab-clear-btn"
+                        aria-label="Clear destination"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateSearch({ where: '' });
+                        }}
+                      >
+                        <CloseIcon size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <span className="ab-pill-divider" />
+
+                {isHomes ? (
+                  <>
+                    {/* CHECK IN */}
+                    <button
+                      type="button"
+                      className={`ab-seg ab-seg-date ${activeField === 'checkin' ? 'is-focused' : ''}`}
+                      onClick={() => setActiveField(activeField === 'checkin' ? null : 'checkin')}
+                    >
+                      <span className="ab-seg-label">Check in</span>
+                      <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
+                        {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Add dates'}
+                      </span>
+                    </button>
+
+                    <span className="ab-pill-divider" />
+
+                    {/* CHECK OUT */}
+                    <button
+                      type="button"
+                      className={`ab-seg ab-seg-date ${activeField === 'checkout' ? 'is-focused' : ''}`}
+                      onClick={() => setActiveField(activeField === 'checkout' ? null : 'checkout')}
+                    >
+                      <span className="ab-seg-label">Check out</span>
+                      <span className={`ab-seg-val ${searchState.checkOut ? 'is-filled' : ''}`}>
+                        {searchState.checkOut ? formatShortDate(searchState.checkOut) : 'Add dates'}
+                      </span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={`ab-seg ab-seg-date-wide ${activeField === 'checkin' ? 'is-focused' : ''}`}
+                    onClick={() => setActiveField(activeField === 'checkin' ? null : 'checkin')}
+                  >
+                    <span className="ab-seg-label">Date</span>
+                    <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
+                      {searchState.checkIn
+                        ? searchState.checkOut
+                          ? `${formatShortDate(searchState.checkIn)} – ${formatShortDate(searchState.checkOut)}`
+                          : formatShortDate(searchState.checkIn)
+                        : 'Add dates'}
+                    </span>
+                  </button>
+                )}
+
+                <span className="ab-pill-divider" />
+
+                {/* WHO + SEARCH BUTTON */}
+                <div
+                  className={`ab-seg ab-seg-who ${activeField === 'who' ? 'is-focused' : ''}`}
+                  onClick={() => setActiveField(activeField === 'who' ? null : 'who')}
+                >
+                  <div className="ab-who-text">
+                    <span className="ab-seg-label">Who</span>
+                    <span className={`ab-seg-val ${guestLabel ? 'is-filled' : ''}`}>
+                      {guestLabel || 'Add guests'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`ab-search-submit ${activeField ? 'is-wide' : ''}`}
+                    aria-label="Search"
+                    onClick={handleSearchClick}
+                  >
+                    <SearchIcon size={16} strokeWidth={2.6} />
+                    {activeField && <span className="ab-search-submit-text">Search</span>}
+                  </button>
+                </div>
+
+                {/* Popovers anchored directly to search pill */}
+                {activeField === 'where' && (
+                  <DestinationPopover
+                    searchText={searchState.where}
+                    onSelect={(dest) => {
+                      onUpdateSearch({ where: dest.query });
+                      setActiveField('checkin');
+                    }}
+                  />
+                )}
+
+                {(activeField === 'checkin' || activeField === 'checkout') && (
+                  <CalendarPopover
+                    checkIn={searchState.checkIn}
+                    checkOut={searchState.checkOut}
+                    flexibility={searchState.flexibility}
+                    onChangeDates={(inDate, outDate) => {
+                      onUpdateSearch({ checkIn: inDate, checkOut: outDate });
+                      if (inDate && !outDate) {
+                        setActiveField('checkout');
+                      }
+                    }}
+                    onChangeFlex={(flex) => onUpdateSearch({ flexibility: flex })}
+                  />
+                )}
+
+                {activeField === 'who' && (
+                  <GuestsPopover
+                    guests={searchState.guests}
+                    onChange={(guests) => onUpdateSearch({ guests })}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Mobile Search Pill + Pillar Strip (<744px) */}
+          <div className="ab-mobile-header">
+            <button
+              type="button"
+              className="ab-mobile-search-pill"
+              onClick={() => setMobileSearchOpen(true)}
+            >
+              <SearchIcon size={18} strokeWidth={2.4} />
+              <div className="ab-mobile-search-copy">
+                <span className="ab-mobile-search-title">
+                  {searchState.where ? searchState.where : 'Start your search'}
+                </span>
+                <span className="ab-mobile-search-sub">
+                  {searchState.where || 'Anywhere'} ·{' '}
+                  {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Any week'} ·{' '}
+                  {guestLabel || 'Add guests'}
+                </span>
+              </div>
+            </button>
+
+            <div className="ab-mobile-pillars">
+              {[
+                { id: 'homes', label: 'Homes', Icon: HomesIcon3D, isNew: false },
+                { id: 'experiences', label: 'Experiences', Icon: ExperiencesIcon3D, isNew: true },
+                { id: 'services', label: 'Services', Icon: ServicesIcon3D, isNew: true },
+              ].map(({ id, label, Icon, isNew }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`ab-mobile-pillar-btn ${activePillar === id ? 'is-active' : ''}`}
+                  onClick={() => onChangePillar(id)}
+                >
+                  <span className="ab-mobile-pillar-icon">
+                    <Icon size={28} />
+                    {isNew && <span className="ab-new-badge is-sm">NEW</span>}
+                  </span>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Full-Screen Search Sheet */}
+      {mobileSearchOpen && (
+        <div className="ab-mobile-search-sheet" role="dialog" aria-modal="true" aria-label="Search">
+          <div className="ab-mobile-sheet-head">
+            <button
+              type="button"
+              className="ab-modal-close"
+              aria-label="Close search"
+              onClick={() => setMobileSearchOpen(false)}
+            >
+              <CloseIcon size={16} />
+            </button>
+            <div className="ab-mobile-sheet-tabs">
+              {['homes', 'experiences', 'services'].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={activePillar === p ? 'is-active' : ''}
+                  onClick={() => onChangePillar(p)}
+                >
+                  {p.charAt(0).toUpperCase() + p.slice(1)}
+                </button>
+              ))}
+            </div>
+            <span style={{ width: 32 }} />
+          </div>
+
+          <div className="ab-mobile-sheet-body">
+            <div className="ab-mobile-sheet-card">
+              <h3>Where to?</h3>
+              <div className="ab-mobile-sheet-input-wrap">
+                <SearchIcon size={16} strokeWidth={2.2} />
+                <input
+                  type="text"
+                  placeholder="Search destinations"
+                  value={searchState.where}
+                  onChange={(e) => onUpdateSearch({ where: e.target.value })}
+                />
+              </div>
+              <div className="ab-mobile-dest-pills">
+                {['Bengaluru', 'North Goa', 'Lonavala', 'Manali', 'Jaipur', 'Udaipur', 'Mumbai'].map(
+                  (city) => (
+                    <button
+                      key={city}
+                      type="button"
+                      className={`ab-flex-pill ${searchState.where === city ? 'is-selected' : ''}`}
+                      onClick={() => onUpdateSearch({ where: city })}
+                    >
+                      {city}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="ab-mobile-sheet-card">
+              <h3>Who&apos;s coming?</h3>
+              <GuestsPopover
+                guests={searchState.guests}
+                onChange={(guests) => onUpdateSearch({ guests })}
+              />
+            </div>
+          </div>
+
+          <div className="ab-mobile-sheet-foot">
+            <button
+              type="button"
+              className="ab-clear-all-link"
+              onClick={() => {
+                onUpdateSearch({
+                  where: '',
+                  checkIn: null,
+                  checkOut: null,
+                  guests: { adults: 0, children: 0, infants: 0, pets: 0 },
+                });
+              }}
+            >
+              Clear all
+            </button>
+            <button
+              type="button"
+              className="ab-search-submit is-wide"
+              onClick={() => {
+                setMobileSearchOpen(false);
+                onSubmitSearch();
+              }}
+            >
+              <SearchIcon size={15} strokeWidth={2.6} />
+              <span>Search</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
