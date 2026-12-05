@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { authApi, getStoredToken, setStoredToken, userApi } from './api/client';
 import {
   ALL_LISTINGS,
   EXPERIENCES,
@@ -71,7 +72,30 @@ export function App() {
   const [selectedListing, setSelectedListing] = useState(null);
   const [bookingDraft, setBookingDraft] = useState(null);
   const [activeModal, setActiveModal] = useState(null); // 'filters' | 'auth' | 'language' | 'host' | 'wishlists' | 'trips'
+  const [authInitialMode, setAuthInitialMode] = useState('login');
   const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) return;
+    let active = true;
+    authApi
+      .me()
+      .then((res) => {
+        if (!active) return;
+        setCurrentUser(res.user);
+        if (Array.isArray(res.wishlist)) setSavedIds(res.wishlist);
+        if (Array.isArray(res.trips)) setTrips(res.trips);
+      })
+      .catch(() => {
+        if (!active) return;
+        setStoredToken('');
+        setCurrentUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     function onScroll() {
@@ -104,6 +128,9 @@ export function App() {
       const exists = prev.includes(id);
       const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
       showToast(exists ? 'Removed from your Wishlists' : 'Saved to your Wishlists');
+      if (currentUser && getStoredToken()) {
+        userApi.saveWishlist(next).catch(() => {});
+      }
       return next;
     });
   }
@@ -232,8 +259,13 @@ export function App() {
         wishlistCount={savedIds.length}
         tripsCount={trips.length}
         currentUser={currentUser}
-        onOpenAuth={() => setActiveModal('auth')}
+        onOpenAuth={(mode = 'login') => {
+          setAuthInitialMode(mode);
+          setActiveModal('auth');
+        }}
         onLogout={() => {
+          authApi.logout().catch(() => {});
+          setStoredToken('');
           setCurrentUser(null);
           showToast('Logged out successfully');
         }}
@@ -311,7 +343,10 @@ export function App() {
         onExplore={resetToHome}
         onWishlists={() => setActiveModal('wishlists')}
         onTrips={() => setActiveModal('trips')}
-        onAuth={() => setActiveModal('auth')}
+        onAuth={() => {
+          setAuthInitialMode('login');
+          setActiveModal('auth');
+        }}
       />
 
       {/* Listing Detail View */}
@@ -341,6 +376,9 @@ export function App() {
           onClose={() => setBookingDraft(null)}
           onConfirmBooking={(newTrip) => {
             setTrips((prev) => [newTrip, ...prev]);
+            if (currentUser && getStoredToken()) {
+              userApi.addTrip(newTrip).catch(() => {});
+            }
           }}
         />
       )}
@@ -363,11 +401,14 @@ export function App() {
 
       {activeModal === 'auth' && (
         <AuthModal
+          initialMode={authInitialMode}
           onClose={() => setActiveModal(null)}
-          onLogin={(user) => {
-            setCurrentUser(user);
+          onAuthSuccess={(res) => {
+            setCurrentUser(res.user);
+            if (Array.isArray(res.wishlist)) setSavedIds(res.wishlist);
+            if (Array.isArray(res.trips)) setTrips(res.trips);
             setActiveModal(null);
-            showToast(`Welcome back, ${user.name}`);
+            showToast(`Welcome, ${res.user.name}`);
           }}
         />
       )}

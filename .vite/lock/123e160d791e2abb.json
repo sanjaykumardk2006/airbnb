@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "D:/12345/airbnb",
+  "configFile": null,
+  "mode": "development",
+  "pid": 64304,
+  "startTime": "win32:639320839659719587",
+  "urls": {
+    "local": [
+      "http://localhost:5173/"
+    ],
+    "network": []
+  }
+}

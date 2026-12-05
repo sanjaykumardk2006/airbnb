@@ -1,24 +1,22 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+
+# Environment & runtime data
+.env
+.env.*
+!.env.example
+backend/data/*.json
+backend/data/*.tmp
+
 # Logs
-logs
+logs/
 *.log
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
+# Editor & OS
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?

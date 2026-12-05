@@ -1,0 +1,128 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../src/app.js';
+
+describe('Airbnb India Auth & User API', () => {
+  let server;
+  let baseUrl;
+  let tempDir;
+
+  before(async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'airbnb-auth-test-'));
+    const dataFile = path.join(tempDir, 'db.json');
+    const app = createApp({ dataFile });
+    server = app.server;
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('responds to /api/health', async () => {
+    const res = await fetch(`${baseUrl}/api/health`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'ok');
+  });
+
+  it('logs in seeded demo user and rejects wrong password', async () => {
+    const badRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'demo@airbnb.co.in', password: 'WrongPassword1' }),
+    });
+    assert.equal(badRes.status, 401);
+
+    const okRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'demo@airbnb.co.in', password: 'Airbnb@2026' }),
+    });
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.ok(body.token);
+    assert.equal(body.user.email, 'demo@airbnb.co.in');
+    assert.equal(body.user.passwordHash, undefined);
+  });
+
+  it('registers new user with email + password, prevents duplicates, and syncs wishlist/trips', async () => {
+    const signupRes = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Priya Sharma',
+        email: 'priya@example.in',
+        password: 'MyStrongPassword9',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const signupBody = await signupRes.json();
+    assert.ok(signupBody.token);
+    assert.equal(signupBody.user.name, 'Priya Sharma');
+    assert.equal(signupBody.user.passwordHash, undefined);
+
+    // Duplicate email rejected
+    const dupRes = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Priya Duplicate',
+        email: 'PRIYA@example.in',
+        password: 'AnotherPassword9',
+      }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Protected /api/auth/me rejects missing token & accepts valid JWT
+    const unauthRes = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(unauthRes.status, 401);
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${signupBody.token}` },
+    });
+    assert.equal(meRes.status, 200);
+    const meBody = await meRes.json();
+    assert.equal(meBody.user.email, 'priya@example.in');
+
+    // Sync wishlist
+    const wishRes = await fetch(`${baseUrl}/api/user/wishlist`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ wishlist: ['goa-1', 'man-1'] }),
+    });
+    assert.equal(wishRes.status, 200);
+    const wishBody = await wishRes.json();
+    assert.deepEqual(wishBody.wishlist, ['goa-1', 'man-1']);
+
+    // Add trip
+    const tripRes = await fetch(`${baseUrl}/api/user/trips`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        id: 'trip-101',
+        listing: { id: 'goa-1', title: 'Villa in Assagao', city: 'North Goa', images: ['x'] },
+        nights: 2,
+        guests: 4,
+        totalInr: 32480,
+        confirmationCode: 'HM9812AB',
+      }),
+    });
+    assert.equal(tripRes.status, 201);
+    const tripBody = await tripRes.json();
+    assert.equal(tripBody.trips.length, 1);
+    assert.equal(tripBody.trips[0].confirmationCode, 'HM9812AB');
+  });
+});

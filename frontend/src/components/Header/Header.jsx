@@ -263,7 +263,17 @@ export function Header({
                             onOpenAuth('login');
                           }}
                         >
-                          Log in or sign up
+                          Log in
+                        </button>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenAuth('signup');
+                          }}
+                        >
+                          Sign up
                         </button>
                         <div className="ab-dropdown-divider" />
                       </>

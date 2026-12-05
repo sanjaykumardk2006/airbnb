@@ -1,16 +1,57 @@
-# React + Vite
+# Airbnb India (`airbnb.co.in`) Recreation
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Full-stack recreation separated into standalone **`frontend/`** and **`backend/`** folders for independent deployment.
 
-Currently, two official plugins are available:
+## Project Structure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```text
+airbnb/
+├── frontend/          # React 19 + Vite SPA (deploy to Vercel / Netlify / Cloudflare Pages)
+│   ├── src/
+│   │   ├── api/       # Fetch client with JWT bearer auth
+│   │   ├── components/
+│   │   ├── data/
+│   │   └── styles/
+│   ├── .env.example
+│   └── vercel.json
+└── backend/           # Zero-dependency Node.js HTTP REST API (deploy to Render / Railway / Docker)
+    ├── src/
+    │   ├── middleware/
+    │   ├── routes/    # /api/auth/* & /api/user/*
+    │   ├── store/     # File-backed JSON persistence (users, wishlists, trips)
+    │   └── utils/     # scrypt password hashing + HS256 JWT
+    ├── tests/
+    ├── .env.example
+    └── Dockerfile
+```
 
-## React Compiler
+## Local Development
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Start the backend API (port `5000`):
 
-## Expanding the ESLint configuration
+```powershell
+cd backend
+npm run dev
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Start the frontend Vite dev server (port `5173`, proxies `/api` to `http://localhost:5000`):
+
+```powershell
+cd frontend
+npm run dev
+```
+
+## Authentication Endpoints
+
+- `POST /api/auth/signup` — Create credentials (`name`, `email` or `phone`, `password` min 8 chars)
+- `POST /api/auth/login` — Authenticate with `identifier` (email or phone) and `password`
+- `GET /api/auth/me` — Verify Bearer JWT and hydrate user profile, wishlist, and trips
+- `PUT /api/user/wishlist` — Persist saved listings for authenticated users
+- `POST /api/user/trips` — Persist confirmed reservations for authenticated users
+
+Demo credentials seeded on first boot: `demo@airbnb.co.in` / `Airbnb@2026`.
+
+## Deployment
+
+- **Backend (`backend/`)**: Deploy as a Node Web Service (Root Directory: `backend`, Start Command: `npm start`) or via `backend/Dockerfile`. Set `JWT_SECRET` and `CORS_ORIGIN` (your frontend URL).
+- **Frontend (`frontend/`)**: Deploy as a Vite static site (Root Directory: `frontend`, Build Command: `npm run build`, Output Directory: `dist`). Set `VITE_API_URL` to your deployed backend origin.
