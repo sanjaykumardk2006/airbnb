@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { authApi, getStoredToken, setStoredToken } from '../api/client';
-
-const AuthContext = createContext(null);
+import { AuthContext } from './contextObjects';
 
 function readCachedUser() {
   try {
@@ -14,7 +13,7 @@ function readCachedUser() {
 
 export function AuthProvider({ children, onHydrateResources }) {
   const [currentUser, setCurrentUser] = useState(readCachedUser);
-  const [authModalMode, setAuthModalMode] = useState(null); // null | 'login' | 'signup'
+  const [authModalMode, setAuthModalMode] = useState(null);
 
   useEffect(() => {
     try {
@@ -85,10 +84,4 @@ export function AuthProvider({ children, onHydrateResources }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
-  return ctx;
 }

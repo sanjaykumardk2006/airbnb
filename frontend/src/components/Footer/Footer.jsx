@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FOOTER_COLUMNS, FOOTER_INSPIRATION_TABS } from '../../data/listings';
+import { FOOTER_INSPIRATION_TABS } from '../../data/destinations';
+import { FOOTER_COLUMNS } from '../../data/footer';
 import { CURRENCIES } from '../../utils/currency';
 import { GlobeIcon } from '../icons/AirbnbIcons';
 import './Footer.css';
@@ -10,6 +11,7 @@ export function Footer({
   onSelectDestination,
   onOpenLanguage,
   onOpenHost,
+  onOpenHelp,
   onShowToast,
 }) {
   const [activeTabId, setActiveTabId] = useState('popular');
@@ -26,7 +28,6 @@ export function Footer({
 
   return (
     <footer className="ab-footer">
-      {/* Inspiration for future getaways */}
       <div className="ab-container ab-footer-inspiration">
         <h2 className="ab-footer-h2">Inspiration for future getaways</h2>
 
@@ -71,7 +72,6 @@ export function Footer({
         </div>
       </div>
 
-      {/* 3-Column Support / Hosting / Airbnb Links */}
       <div className="ab-footer-links-band">
         <div className="ab-container ab-footer-columns">
           {FOOTER_COLUMNS.map((col) => (
@@ -83,8 +83,10 @@ export function Footer({
                     <button
                       type="button"
                       onClick={() => {
-                        if (label === 'Airbnb your home') {
+                        if (label.startsWith('Airbnb your')) {
                           onOpenHost();
+                        } else if (label === 'Help Centre' || label === 'AirCover') {
+                          onOpenHelp();
                         } else {
                           onShowToast(`${label} — Airbnb India resource`);
                         }
@@ -100,7 +102,6 @@ export function Footer({
         </div>
       </div>
 
-      {/* Bottom Legal & Locale Bar */}
       <div className="ab-footer-bottom">
         <div className="ab-container ab-footer-bottom-inner">
           <div className="ab-footer-legal">
@@ -118,7 +119,10 @@ export function Footer({
               Sitemap
             </button>
             <span aria-hidden="true">·</span>
-            <button type="button" onClick={() => onShowToast('Airbnb Ireland UC / India Grievance Details')}>
+            <button
+              type="button"
+              onClick={() => onShowToast('Airbnb Ireland UC / India Grievance Officer Details')}
+            >
               Company details
             </button>
           </div>

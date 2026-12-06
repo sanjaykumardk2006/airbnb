@@ -1,32 +1,41 @@
 import { useState } from 'react';
 import { formatMoney } from '../../utils/currency';
+import { createConfirmationCode, createId } from '../../utils/ids';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
 
 export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBooking }) {
+  const [paySchedule, setPaySchedule] = useState('full'); // 'full' | 'part'
   const [payMethod, setPayMethod] = useState('upi'); // 'upi' | 'card' | 'netbanking'
   const [upiId, setUpiId] = useState('');
   const [cardNum, setCardNum] = useState('');
+  const [gstNumber, setGstNumber] = useState('');
   const [bankName, setBankName] = useState('HDFC Bank');
   const [isConfirmed, setIsConfirmed] = useState(false);
 
-  const { listing, nights, guests, totalInr } = bookingDraft;
+  const { listing, nights, guests, totalInr, checkInLabel, checkOutLabel } = bookingDraft;
+  const dueNowInr = paySchedule === 'part' ? Math.round(totalInr * 0.5) : totalInr;
 
   function handleConfirm(e) {
     e.preventDefault();
     onConfirmBooking({
-      id: `trip-${Date.now()}`,
+      id: createId('trip'),
       listing,
       nights,
+      checkInLabel,
+      checkOutLabel,
       guests,
       totalInr,
+      paidNowInr: dueNowInr,
       payMethod,
+      gstNumber: gstNumber.trim() || null,
+      status: 'confirmed',
       bookedAt: new Date().toLocaleDateString('en-IN', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-      confirmationCode: `HM${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+      confirmationCode: createConfirmationCode(),
     });
     setIsConfirmed(true);
   }
@@ -54,9 +63,15 @@ export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBookin
             </p>
             <div className="ab-confirmed-summary tabular-nums">
               <div>
-                <span>Total paid ({payMethod.toUpperCase()})</span>
-                <strong>{formatMoney(totalInr, currency)}</strong>
+                <span>Paid now ({payMethod.toUpperCase()})</span>
+                <strong>{formatMoney(dueNowInr, currency)}</strong>
               </div>
+              {paySchedule === 'part' && (
+                <div>
+                  <span>Remaining balance</span>
+                  <strong>{formatMoney(totalInr - dueNowInr, currency)}</strong>
+                </div>
+              )}
               <div>
                 <span>Free cancellation</span>
                 <strong>Before 10 Dec 2026</strong>
@@ -74,7 +89,12 @@ export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBookin
                 <div className="ab-checkout-trip-row">
                   <div>
                     <strong>Dates</strong>
-                    <p>{listing.dateLabel} ({nights} night{nights > 1 ? 's' : ''})</p>
+                    <p>
+                      {checkInLabel && checkOutLabel
+                        ? `${checkInLabel} – ${checkOutLabel}`
+                        : listing.dateLabel}{' '}
+                      ({nights} night{nights > 1 ? 's' : ''})
+                    </p>
                   </div>
                 </div>
                 <div className="ab-checkout-trip-row">
@@ -82,6 +102,34 @@ export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBookin
                     <strong>Guests</strong>
                     <p>{guests} guest{guests > 1 ? 's' : ''}</p>
                   </div>
+                </div>
+              </div>
+
+              <div className="ab-checkout-section">
+                <h3>Choose how to pay</h3>
+                <div className="ab-pay-methods">
+                  <label className={`ab-pay-option ${paySchedule === 'full' ? 'is-selected' : ''}`}>
+                    <input
+                      type="radio"
+                      name="paySchedule"
+                      checked={paySchedule === 'full'}
+                      onChange={() => setPaySchedule('full')}
+                    />
+                    <span className="tabular-nums">
+                      Pay in full ({formatMoney(totalInr, currency)})
+                    </span>
+                  </label>
+                  <label className={`ab-pay-option ${paySchedule === 'part' ? 'is-selected' : ''}`}>
+                    <input
+                      type="radio"
+                      name="paySchedule"
+                      checked={paySchedule === 'part'}
+                      onChange={() => setPaySchedule('part')}
+                    />
+                    <span className="tabular-nums">
+                      Pay part now, part later ({formatMoney(Math.round(totalInr * 0.5), currency)} now)
+                    </span>
+                  </label>
                 </div>
               </div>
 
@@ -145,10 +193,28 @@ export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBookin
                     </select>
                   </div>
                 )}
+
+                <div className="ab-pay-field" style={{ marginTop: 14 }}>
+                  <label htmlFor="ab-gstin">Business GSTIN (optional for tax invoice)</label>
+                  <input
+                    id="ab-gstin"
+                    type="text"
+                    placeholder="29ABCDE1234F1Z5"
+                    value={gstNumber}
+                    onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+                  />
+                </div>
               </div>
 
-              <button type="submit" className="ab-rausch-cta">
-                Confirm and pay · {formatMoney(totalInr, currency)}
+              <div className="ab-checkout-section" style={{ borderBottom: 0, paddingBottom: 0 }}>
+                <h3>Ground rules</h3>
+                <p className="ab-filter-sub" style={{ margin: 0 }}>
+                  Follow the house rules and treat your Host&apos;s home like your own.
+                </p>
+              </div>
+
+              <button type="submit" className="ab-rausch-cta" style={{ marginTop: 18 }}>
+                Confirm and pay · {formatMoney(dueNowInr, currency)}
               </button>
             </div>
 
@@ -171,8 +237,8 @@ export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBookin
                   </div>
                 </div>
                 <div className="ab-breakdown-total tabular-nums" style={{ marginTop: 18 }}>
-                  <span>Total ({currency})</span>
-                  <span>{formatMoney(totalInr, currency)}</span>
+                  <span>Due now ({currency})</span>
+                  <span>{formatMoney(dueNowInr, currency)}</span>
                 </div>
               </div>
             </div>

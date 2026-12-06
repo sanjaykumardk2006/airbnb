@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { authApi, getStoredToken, setStoredToken, userApi } from './api/client';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ALL_LISTINGS,
   EXPERIENCES,
@@ -9,17 +8,26 @@ import {
   SERVICES,
   SERVICE_SECTIONS,
 } from './data/listings';
+import { LocaleProvider } from './context/LocaleContext';
+import { BookingProvider } from './context/BookingContext';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth, useBooking, useLocale } from './context/contextObjects';
+import { useScrollCompact } from './hooks/useScrollCompact';
 import { Header } from './components/Header/Header';
-import { CategoryStrip } from './components/Discovery/CategoryStrip';
-import { ListingSectionCarousel } from './components/Discovery/ListingSectionCarousel';
-import { SearchResultsView } from './components/Discovery/SearchResultsView';
-import { ListingDetailModal } from './components/ListingDetail/ListingDetailModal';
+import { CategoryIconBar } from './components/Discovery/CategoryIconBar';
+import { HomePage } from './pages/HomePage';
+import { SearchResultsPage } from './pages/SearchResultsPage';
+import { WishlistsPage } from './pages/WishlistsPage';
+import { TripsPage } from './pages/TripsPage';
+import { ListingDetailPage } from './pages/ListingDetailPage';
 import { CheckoutModal } from './components/ListingDetail/CheckoutModal';
 import { FiltersModal } from './components/Modals/FiltersModal';
 import { AuthModal } from './components/Modals/AuthModal';
 import { LanguageCurrencyModal } from './components/Modals/LanguageCurrencyModal';
 import { BecomeHostModal } from './components/Modals/BecomeHostModal';
-import { SavedTripsModal } from './components/Modals/SavedTripsModal';
+import { WishlistCreateModal } from './components/Modals/WishlistCreateModal';
+import { MessagesModal } from './components/Modals/MessagesModal';
+import { HelpCentreModal } from './components/Modals/HelpCentreModal';
 import { Footer } from './components/Footer/Footer';
 import { MobileBottomNav } from './components/Footer/MobileBottomNav';
 import './components/Discovery/Discovery.css';
@@ -27,29 +35,45 @@ import './components/Modals/Modals.css';
 
 const DEFAULT_FILTERS = {
   propertyType: 'Any type',
+  propertyKinds: [],
   minPrice: 1500,
   maxPrice: 20000,
   minBedrooms: 0,
   minBeds: 0,
+  minBathrooms: 0,
   amenities: [],
   instantBook: false,
   selfCheckIn: false,
   guestFavouriteOnly: false,
 };
 
-function readStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
+function AirbnbShell() {
+  const {
+    currency,
+    setCurrency,
+    language,
+    setLanguage,
+    showTotalWithTaxes,
+    setShowTotalWithTaxes,
+  } = useLocale();
+  const {
+    savedIds,
+    collections,
+    trips,
+    messagesByHost,
+    toggleSave,
+    saveToCollection,
+    createCollection,
+    confirmTrip,
+    cancelTrip,
+    sendMessageToHost,
+  } = useBooking();
+  const { currentUser, authModalMode, openAuth, closeAuth, handleAuthSuccess, logout } = useAuth();
 
-export function App() {
+  const isScrolled = useScrollCompact(42);
+
   const [activePillar, setActivePillar] = useState('homes'); // 'homes' | 'experiences' | 'services'
-  const [viewMode, setViewMode] = useState('discovery'); // 'discovery' | 'results'
-  const [isScrolled, setIsScrolled] = useState(false);
+  const [activePage, setActivePage] = useState('discovery'); // 'discovery' | 'results' | 'wishlists' | 'trips'
 
   const [searchState, setSearchState] = useState({
     where: '',
@@ -61,78 +85,18 @@ export function App() {
 
   const [activeCategory, setActiveCategory] = useState('all');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [showTotalWithTaxes, setShowTotalWithTaxes] = useState(false);
-
-  const [currency, setCurrency] = useState(() => readStorage('ab_currency', 'INR'));
-  const [language, setLanguage] = useState(() => readStorage('ab_language', 'en-IN'));
-  const [savedIds, setSavedIds] = useState(() => readStorage('ab_wishlist', ['blr-1', 'goa-1']));
-  const [trips, setTrips] = useState(() => readStorage('ab_trips', []));
-  const [currentUser, setCurrentUser] = useState(() => readStorage('ab_user', null));
 
   const [selectedListing, setSelectedListing] = useState(null);
   const [bookingDraft, setBookingDraft] = useState(null);
-  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'auth' | 'language' | 'host' | 'wishlists' | 'trips'
-  const [authInitialMode, setAuthInitialMode] = useState('login');
+  const [wishlistTarget, setWishlistTarget] = useState(null);
+  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'help'
+  const [activeThreadId, setActiveThreadId] = useState(null);
   const [toast, setToast] = useState(null);
-
-  useEffect(() => {
-    const token = getStoredToken();
-    if (!token) return;
-    let active = true;
-    authApi
-      .me()
-      .then((res) => {
-        if (!active) return;
-        setCurrentUser(res.user);
-        if (Array.isArray(res.wishlist)) setSavedIds(res.wishlist);
-        if (Array.isArray(res.trips)) setTrips(res.trips);
-      })
-      .catch(() => {
-        if (!active) return;
-        setStoredToken('');
-        setCurrentUser(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    function onScroll() {
-      setIsScrolled(window.scrollY > 42);
-    }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ab_currency', JSON.stringify(currency));
-      localStorage.setItem('ab_language', JSON.stringify(language));
-      localStorage.setItem('ab_wishlist', JSON.stringify(savedIds));
-      localStorage.setItem('ab_trips', JSON.stringify(trips));
-      localStorage.setItem('ab_user', JSON.stringify(currentUser));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [currency, language, savedIds, trips, currentUser]);
 
   function showToast(message) {
     setToast(message);
     window.clearTimeout(window.__abToastTimer);
     window.__abToastTimer = window.setTimeout(() => setToast(null), 3200);
-  }
-
-  function toggleSave(id) {
-    setSavedIds((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
-      showToast(exists ? 'Removed from your Wishlists' : 'Saved to your Wishlists');
-      if (currentUser && getStoredToken()) {
-        userApi.saveWishlist(next).catch(() => {});
-      }
-      return next;
-    });
   }
 
   const pillarPool = useMemo(() => {
@@ -161,7 +125,17 @@ export function App() {
         if (searchState.guests.pets > 0 && !item.allowsPets) return false;
         if (activeCategory !== 'all' && !(item.category || []).includes(activeCategory)) return false;
 
-        if (filterDraft.propertyType !== 'Any type' && item.propertyType !== filterDraft.propertyType) {
+        if (
+          filterDraft.propertyType !== 'Any type' &&
+          (item.placeScope || item.propertyType) !== filterDraft.propertyType
+        ) {
+          return false;
+        }
+        if (
+          Array.isArray(filterDraft.propertyKinds) &&
+          filterDraft.propertyKinds.length > 0 &&
+          !filterDraft.propertyKinds.includes(item.propertyType)
+        ) {
           return false;
         }
         if (item.pricePerNight < filterDraft.minPrice || item.pricePerNight > filterDraft.maxPrice) {
@@ -169,6 +143,9 @@ export function App() {
         }
         if (filterDraft.minBedrooms > 0 && item.bedrooms < filterDraft.minBedrooms) return false;
         if (filterDraft.minBeds > 0 && item.beds < filterDraft.minBeds) return false;
+        if ((filterDraft.minBathrooms || 0) > 0 && item.bathrooms < filterDraft.minBathrooms) {
+          return false;
+        }
         if (filterDraft.instantBook && !item.instantBook) return false;
         if (filterDraft.selfCheckIn && !item.selfCheckIn) return false;
         if (filterDraft.guestFavouriteOnly && !item.isGuestFavourite) return false;
@@ -190,20 +167,17 @@ export function App() {
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.propertyType !== 'Any type') count += 1;
+    if ((filters.propertyKinds || []).length > 0) count += filters.propertyKinds.length;
     if (filters.minPrice > 1500 || filters.maxPrice < 20000) count += 1;
     if (filters.minBedrooms > 0) count += 1;
     if (filters.minBeds > 0) count += 1;
+    if ((filters.minBathrooms || 0) > 0) count += 1;
     if (filters.amenities.length > 0) count += filters.amenities.length;
     if (filters.instantBook) count += 1;
     if (filters.selfCheckIn) count += 1;
     if (filters.guestFavouriteOnly) count += 1;
     return count;
   }, [filters]);
-
-  const savedListings = useMemo(
-    () => ALL_LISTINGS.filter((item) => savedIds.includes(item.id)),
-    [savedIds]
-  );
 
   function resetToHome() {
     setSearchState({
@@ -215,16 +189,16 @@ export function App() {
     });
     setActiveCategory('all');
     setFilters(DEFAULT_FILTERS);
-    setViewMode('discovery');
+    setActivePage('discovery');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleSelectCategory(catId) {
     setActiveCategory(catId);
     if (catId !== 'all') {
-      setViewMode('results');
-    } else if (!searchState.where && activeFilterCount === 0) {
-      setViewMode('discovery');
+      setActivePage('results');
+    } else if (!searchState.where.trim() && activeFilterCount === 0) {
+      setActivePage('discovery');
     }
   }
 
@@ -232,12 +206,26 @@ export function App() {
     if (section.city && section.city !== 'India' && section.city !== 'Delhi & Jaipur') {
       setSearchState((prev) => ({ ...prev, where: section.city }));
     }
-    setViewMode('results');
+    setActivePage('results');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  const showResultsView = viewMode === 'results' || Boolean(searchState.where.trim()) || activeFilterCount > 0;
+  function handleMessageHost(listing) {
+    const threadId = `thread-${listing.id}`;
+    if (!messagesByHost[threadId]) {
+      sendMessageToHost(listing, `Hi ${listing.host?.name || 'there'}, is this available for my upcoming dates?`);
+    }
+    setSelectedListing(null);
+    setActiveThreadId(threadId);
+    setActiveModal('messages');
+  }
+
+  const isResultsRoute =
+    activePage === 'results' ||
+    (activePage === 'discovery' && (Boolean(searchState.where.trim()) || activeFilterCount > 0));
+
   const searchGuestsTotal = (searchState.guests.adults || 0) + (searchState.guests.children || 0);
+  const messageThreadsCount = Object.keys(messagesByHost).length;
 
   return (
     <div className="ab-app">
@@ -246,38 +234,42 @@ export function App() {
         onChangePillar={(pillar) => {
           setActivePillar(pillar);
           setActiveCategory('all');
-          setViewMode('discovery');
+          setActivePage('discovery');
         }}
         searchState={searchState}
         onUpdateSearch={(patch) => setSearchState((prev) => ({ ...prev, ...patch }))}
         onSubmitSearch={() => {
-          setViewMode('results');
+          setActivePage('results');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onResetHome={resetToHome}
         isCompact={isScrolled}
         wishlistCount={savedIds.length}
         tripsCount={trips.length}
+        messagesCount={messageThreadsCount}
         currentUser={currentUser}
-        onOpenAuth={(mode = 'login') => {
-          setAuthInitialMode(mode);
-          setActiveModal('auth');
-        }}
+        onOpenAuth={(mode = 'login') => openAuth(mode)}
         onLogout={() => {
-          authApi.logout().catch(() => {});
-          setStoredToken('');
-          setCurrentUser(null);
+          logout();
           showToast('Logged out successfully');
         }}
         onOpenHost={() => setActiveModal('host')}
         onOpenLanguage={() => setActiveModal('language')}
-        onOpenSaved={() => setActiveModal('wishlists')}
-        onOpenTrips={() => setActiveModal('trips')}
-        onShowToast={showToast}
+        onOpenSaved={() => {
+          setActivePage('wishlists');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenTrips={() => {
+          setActivePage('trips');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenMessages={() => setActiveModal('messages')}
+        onOpenHelp={() => setActiveModal('help')}
       />
 
-      {activePillar === 'homes' && (
-        <CategoryStrip
+      {(activePage === 'discovery' || activePage === 'results') && (
+        <CategoryIconBar
+          activePillar={activePillar}
           activeCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
           activeFilterCount={activeFilterCount}
@@ -288,36 +280,71 @@ export function App() {
       )}
 
       <main>
-        {showResultsView ? (
-          <SearchResultsView
+        {activePage === 'wishlists' ? (
+          <WishlistsPage
+            allListings={ALL_LISTINGS}
+            savedIds={savedIds}
+            collections={collections}
+            currency={currency}
+            onToggleSave={(id) => toggleSave(id, showToast)}
+            onSelectListing={setSelectedListing}
+            onCreateCollection={(name) => {
+              const col = createCollection(name);
+              showToast(`Created wishlist “${col.name}”`);
+              return col;
+            }}
+            onBackExplore={resetToHome}
+          />
+        ) : activePage === 'trips' ? (
+          <TripsPage
+            trips={trips}
+            currency={currency}
+            onSelectListing={setSelectedListing}
+            onMessageHost={handleMessageHost}
+            onCancelTrip={(tripId) => {
+              cancelTrip(tripId);
+              showToast('Reservation cancelled — refund initiated');
+            }}
+            onBackExplore={resetToHome}
+          />
+        ) : isResultsRoute ? (
+          <SearchResultsPage
             items={filteredItems}
-            locationLabel={searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')}
+            locationLabel={
+              searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')
+            }
+            activeCategory={activeCategory}
+            filters={filters}
             currency={currency}
             savedIds={savedIds}
-            onToggleSave={toggleSave}
+            onToggleSave={(id) => toggleSave(id, showToast)}
             onSelectListing={setSelectedListing}
-            onClearSearch={resetToHome}
+            onClearDestination={() => {
+              setSearchState((prev) => ({ ...prev, where: '' }));
+              if (activeCategory === 'all' && activeFilterCount === 0) setActivePage('discovery');
+            }}
+            onClearCategory={() => {
+              setActiveCategory('all');
+              if (!searchState.where.trim() && activeFilterCount === 0) setActivePage('discovery');
+            }}
+            onClearAll={resetToHome}
             showTotalWithTaxes={showTotalWithTaxes}
           />
         ) : (
-          <div className="ab-container ab-discovery-main">
-            {activeSections.map((section) => {
-              const sectionItems = pillarPool.filter((item) => item.sectionId === section.id);
-              return (
-                <ListingSectionCarousel
-                  key={section.id}
-                  section={section}
-                  items={sectionItems}
-                  currency={currency}
-                  savedIds={savedIds}
-                  onToggleSave={toggleSave}
-                  onSelectListing={setSelectedListing}
-                  onViewSection={handleViewSection}
-                  showTotalWithTaxes={showTotalWithTaxes}
-                />
-              );
-            })}
-          </div>
+          <HomePage
+            sections={activeSections}
+            items={pillarPool}
+            currency={currency}
+            savedIds={savedIds}
+            onToggleSave={(id) => toggleSave(id, showToast)}
+            onSelectListing={setSelectedListing}
+            onViewSection={handleViewSection}
+            onExploreAll={() => {
+              setActivePage('results');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            showTotalWithTaxes={showTotalWithTaxes}
+          />
         )}
       </main>
 
@@ -327,63 +354,64 @@ export function App() {
         onSelectDestination={(destName) => {
           setActivePillar('homes');
           setSearchState((prev) => ({ ...prev, where: destName }));
-          setViewMode('results');
+          setActivePage('results');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenLanguage={() => setActiveModal('language')}
         onOpenHost={() => setActiveModal('host')}
+        onOpenHelp={() => setActiveModal('help')}
         onShowToast={showToast}
       />
 
       <MobileBottomNav
-        activeView={showResultsView ? 'results' : 'explore'}
+        activeView={isResultsRoute ? 'results' : 'explore'}
         wishlistCount={savedIds.length}
         tripsCount={trips.length}
         currentUser={currentUser}
         onExplore={resetToHome}
-        onWishlists={() => setActiveModal('wishlists')}
-        onTrips={() => setActiveModal('trips')}
-        onAuth={() => {
-          setAuthInitialMode('login');
-          setActiveModal('auth');
+        onWishlists={() => {
+          setActivePage('wishlists');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onTrips={() => {
+          setActivePage('trips');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onAuth={() => openAuth('login')}
       />
 
-      {/* Listing Detail View */}
       {selectedListing && (
-        <ListingDetailModal
+        <ListingDetailPage
           listing={selectedListing}
           currency={currency}
           isSaved={savedIds.includes(selectedListing.id)}
-          onToggleSave={toggleSave}
+          onToggleSave={(id) => toggleSave(id, showToast)}
+          onOpenWishlistPicker={(item) => setWishlistTarget(item)}
           onClose={() => setSelectedListing(null)}
           onProceedToReserve={(draft) => {
             setSelectedListing(null);
             setBookingDraft(draft);
           }}
-          onShare={(item) => showToast(`Link copied for ${item.title}`)}
+          onMessageHost={handleMessageHost}
+          onShowToast={showToast}
           initialCheckIn={searchState.checkIn}
           initialCheckOut={searchState.checkOut}
           initialGuests={searchGuestsTotal || 2}
         />
       )}
 
-      {/* Checkout / Confirm and Pay */}
       {bookingDraft && (
         <CheckoutModal
           bookingDraft={bookingDraft}
           currency={currency}
           onClose={() => setBookingDraft(null)}
           onConfirmBooking={(newTrip) => {
-            setTrips((prev) => [newTrip, ...prev]);
-            if (currentUser && getStoredToken()) {
-              userApi.addTrip(newTrip).catch(() => {});
-            }
+            confirmTrip(newTrip);
+            showToast(`Booking confirmed! Code ${newTrip.confirmationCode}`);
           }}
         />
       )}
 
-      {/* Utility Modals */}
       {activeModal === 'filters' && (
         <FiltersModal
           filters={filters}
@@ -393,21 +421,18 @@ export function App() {
           onApply={(nextFilters) => {
             setFilters(nextFilters);
             setActiveModal(null);
-            setViewMode('results');
+            setActivePage('results');
           }}
           onClose={() => setActiveModal(null)}
         />
       )}
 
-      {activeModal === 'auth' && (
+      {authModalMode && (
         <AuthModal
-          initialMode={authInitialMode}
-          onClose={() => setActiveModal(null)}
+          initialMode={authModalMode}
+          onClose={closeAuth}
           onAuthSuccess={(res) => {
-            setCurrentUser(res.user);
-            if (Array.isArray(res.wishlist)) setSavedIds(res.wishlist);
-            if (Array.isArray(res.trips)) setTrips(res.trips);
-            setActiveModal(null);
+            handleAuthSuccess(res);
             showToast(`Welcome, ${res.user.name}`);
           }}
         />
@@ -437,17 +462,33 @@ export function App() {
         />
       )}
 
-      {(activeModal === 'wishlists' || activeModal === 'trips') && (
-        <SavedTripsModal
-          mode={activeModal}
-          savedListings={savedListings}
-          trips={trips}
-          currency={currency}
-          onSelectListing={setSelectedListing}
-          onRemoveSaved={toggleSave}
+      {wishlistTarget && (
+        <WishlistCreateModal
+          listing={wishlistTarget}
+          collections={collections}
+          onSaveToCollection={(colId, listingId) => {
+            saveToCollection(colId, listingId);
+            showToast('Saved to wishlist');
+          }}
+          onCreateCollection={(name, listingId) => {
+            const col = createCollection(name, listingId);
+            showToast(`Saved to “${col.name}”`);
+          }}
+          onClose={() => setWishlistTarget(null)}
+        />
+      )}
+
+      {activeModal === 'messages' && (
+        <MessagesModal
+          threads={messagesByHost}
+          activeThreadId={activeThreadId}
+          onSelectThread={setActiveThreadId}
+          onSendMessage={sendMessageToHost}
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {activeModal === 'help' && <HelpCentreModal onClose={() => setActiveModal(null)} />}
 
       {toast && (
         <div className="ab-toast" role="status" aria-live="polite">
@@ -455,6 +496,25 @@ export function App() {
         </div>
       )}
     </div>
+  );
+}
+
+function AppWithAuth() {
+  const { hydrateFromServer } = useBooking();
+  return (
+    <AuthProvider onHydrateResources={hydrateFromServer}>
+      <AirbnbShell />
+    </AuthProvider>
+  );
+}
+
+export function App() {
+  return (
+    <LocaleProvider>
+      <BookingProvider>
+        <AppWithAuth />
+      </BookingProvider>
+    </LocaleProvider>
   );
 }
 

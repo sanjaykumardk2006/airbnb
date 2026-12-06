@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getStoredToken, userApi } from '../api/client';
-
-const BookingContext = createContext(null);
+import { BookingContext } from './contextObjects';
 
 function readStorage(key, fallback) {
   try {
@@ -23,9 +22,7 @@ export function BookingProvider({ children }) {
     readStorage('ab_wishlist_collections', DEFAULT_COLLECTIONS)
   );
   const [trips, setTrips] = useState(() => readStorage('ab_trips', []));
-  const [messagesByHost, setMessagesByHost] = useState(() =>
-    readStorage('ab_messages', {})
-  );
+  const [messagesByHost, setMessagesByHost] = useState(() => readStorage('ab_messages', {}));
 
   useEffect(() => {
     try {
@@ -171,10 +168,4 @@ export function BookingProvider({ children }) {
       {children}
     </BookingContext.Provider>
   );
-}
-
-export function useBooking() {
-  const ctx = useContext(BookingContext);
-  if (!ctx) throw new Error('useBooking must be used inside BookingProvider');
-  return ctx;
 }

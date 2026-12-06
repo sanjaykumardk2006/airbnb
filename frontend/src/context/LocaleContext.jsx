@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatMoney } from '../utils/currency';
-
-const LocaleContext = createContext(null);
+import { LocaleContext } from './contextObjects';
 
 function readJson(key, fallback) {
   try {
@@ -43,10 +42,4 @@ export function LocaleProvider({ children }) {
       {children}
     </LocaleContext.Provider>
   );
-}
-
-export function useLocale() {
-  const ctx = useContext(LocaleContext);
-  if (!ctx) throw new Error('useLocale must be used inside LocaleProvider');
-  return ctx;
 }

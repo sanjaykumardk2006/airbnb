@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useOutsideClick } from '../../hooks/useOutsideClick';
 import {
   AirbnbLogo,
   CloseIcon,
@@ -50,30 +51,14 @@ export function Header({
 
   const showExpandedSearch = !isCompact || forceExpanded || activeField !== null;
 
-  useEffect(() => {
-    function handleOutside(e) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setActiveField(null);
-        setForceExpanded(false);
-      }
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setMenuOpen(false);
-      }
-    }
-    function handleKey(e) {
-      if (e.key === 'Escape') {
-        setActiveField(null);
-        setForceExpanded(false);
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKey);
-    };
+  const closeSearch = useCallback(() => {
+    setActiveField(null);
+    setForceExpanded(false);
   }, []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  useOutsideClick(wrapperRef, closeSearch, activeField !== null || forceExpanded);
+  useOutsideClick(menuRef, closeMenu, menuOpen);
 
   const totalGuests = (searchState.guests.adults || 0) + (searchState.guests.children || 0);
   const guestLabel = (() => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatMoney } from '../../utils/currency';
-import { CloseIcon, MinusIcon, PlusIcon } from '../icons/AirbnbIcons';
+import { CloseIcon } from '../icons/AirbnbIcons';
 
 const AMENITY_OPTIONS = [
   { id: 'wifi', label: 'Wi-Fi' },
@@ -10,21 +10,38 @@ const AMENITY_OPTIONS = [
   { id: 'parking', label: 'Free parking' },
   { id: 'workspace', label: 'Dedicated workspace' },
   { id: 'tv', label: 'TV' },
+  { id: 'washer', label: 'Washing machine' },
   { id: 'pets', label: 'Pets allowed' },
 ];
+
+const PROPERTY_TYPE_TILES = [
+  { id: 'House', label: 'House', icon: '🏠' },
+  { id: 'Flat', label: 'Flat', icon: '🏢' },
+  { id: 'Guest house', label: 'Guest house', icon: '🏡' },
+  { id: 'Hotel', label: 'Hotel', icon: '🏨' },
+];
+
+const HISTOGRAM_BUCKETS = [12, 24, 38, 56, 72, 84, 78, 66, 52, 44, 34, 26, 20, 14, 10, 8];
 
 export function FiltersModal({ filters, currency, totalMatchesCount, onApply, onClose, onPreviewCount }) {
   const [draft, setDraft] = useState(filters);
 
   function updateDraft(patch) {
-    const next = { ...draft, ...patch };
-    setDraft(next);
+    setDraft((prev) => ({ ...prev, ...patch }));
   }
 
   function toggleAmenity(id) {
     const exists = draft.amenities.includes(id);
     updateDraft({
       amenities: exists ? draft.amenities.filter((x) => x !== id) : [...draft.amenities, id],
+    });
+  }
+
+  function togglePropertyKind(kind) {
+    const list = draft.propertyKinds || [];
+    const exists = list.includes(kind);
+    updateDraft({
+      propertyKinds: exists ? list.filter((x) => x !== kind) : [...list, kind],
     });
   }
 
@@ -59,10 +76,25 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             </div>
           </div>
 
-          {/* Price range */}
+          {/* Price range + Histogram */}
           <div className="ab-filter-section">
             <h3>Price range</h3>
             <p className="ab-filter-sub">Nightly prices before fees and taxes</p>
+
+            <div className="ab-histogram" aria-hidden="true">
+              {HISTOGRAM_BUCKETS.map((heightPct, i) => {
+                const bucketPrice = 1500 + i * 1150;
+                const active = bucketPrice >= draft.minPrice && bucketPrice <= draft.maxPrice;
+                return (
+                  <span
+                    key={i}
+                    className={`ab-hist-bar ${active ? 'is-active' : ''}`}
+                    style={{ height: `${heightPct}%` }}
+                  />
+                );
+              })}
+            </div>
+
             <div className="ab-price-inputs tabular-nums">
               <div className="ab-price-box">
                 <span>Minimum</span>
@@ -74,6 +106,7 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
                 <strong>{formatMoney(draft.maxPrice, currency)}</strong>
               </div>
             </div>
+
             <div className="ab-range-sliders">
               <label>
                 <span>Min: {formatMoney(draft.minPrice, currency)}</span>
@@ -106,38 +139,51 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             </div>
           </div>
 
-          {/* Rooms and beds */}
+          {/* Rooms and beds button rows */}
           <div className="ab-filter-section">
             <h3>Rooms and beds</h3>
             {[
               { key: 'minBedrooms', label: 'Bedrooms' },
               { key: 'minBeds', label: 'Beds' },
+              { key: 'minBathrooms', label: 'Bathrooms' },
             ].map((row) => (
-              <div key={row.key} className="ab-filter-stepper-row">
-                <span>{row.label}</span>
-                <div className="ab-stepper">
-                  <button
-                    type="button"
-                    className="ab-stepper-btn"
-                    disabled={draft[row.key] <= 0}
-                    onClick={() => updateDraft({ [row.key]: Math.max(0, draft[row.key] - 1) })}
-                  >
-                    <MinusIcon size={12} />
-                  </button>
-                  <span className="ab-stepper-val tabular-nums">
-                    {draft[row.key] === 0 ? 'Any' : `${draft[row.key]}+`}
-                  </span>
-                  <button
-                    type="button"
-                    className="ab-stepper-btn"
-                    disabled={draft[row.key] >= 6}
-                    onClick={() => updateDraft({ [row.key]: Math.min(6, draft[row.key] + 1) })}
-                  >
-                    <PlusIcon size={12} />
-                  </button>
+              <div key={row.key} className="ab-rooms-row">
+                <div className="ab-rooms-label">{row.label}</div>
+                <div className="ab-rooms-pills">
+                  {[0, 1, 2, 3, 4, 5].map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      className={`ab-room-num-pill ${(draft[row.key] || 0) === num ? 'is-selected' : ''}`}
+                      onClick={() => updateDraft({ [row.key]: num })}
+                    >
+                      {num === 0 ? 'Any' : num === 5 ? '5+' : num}
+                    </button>
+                  ))}
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Property type tiles */}
+          <div className="ab-filter-section">
+            <h3>Property type</h3>
+            <div className="ab-ptype-grid">
+              {PROPERTY_TYPE_TILES.map((tile) => {
+                const selected = (draft.propertyKinds || []).includes(tile.id);
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    className={`ab-ptype-tile ${selected ? 'is-selected' : ''}`}
+                    onClick={() => togglePropertyKind(tile.id)}
+                  >
+                    <span className="ab-ptype-icon" aria-hidden="true">{tile.icon}</span>
+                    <strong>{tile.label}</strong>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Amenities */}
@@ -165,7 +211,7 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             <h3>Booking options</h3>
             <div className="ab-booking-toggles">
               {[
-                { key: 'instantBook', label: 'Instant Book', sub: 'Listings you can book without waiting for Host approval' },
+                { key: 'instantBook', label: 'Instant Book', sub: 'Book without waiting for Host approval' },
                 { key: 'selfCheckIn', label: 'Self check-in', sub: 'Easy access to the property once you arrive' },
                 { key: 'guestFavouriteOnly', label: 'Guest favourite', sub: 'The most loved homes on Airbnb according to guests' },
               ].map((opt) => (
@@ -195,10 +241,12 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             onClick={() =>
               setDraft({
                 propertyType: 'Any type',
+                propertyKinds: [],
                 minPrice: 1500,
                 maxPrice: 20000,
                 minBedrooms: 0,
                 minBeds: 0,
+                minBathrooms: 0,
                 amenities: [],
                 instantBook: false,
                 selfCheckIn: false,
