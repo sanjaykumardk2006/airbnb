@@ -1,4 +1,4 @@
-import { SUGGESTED_DESTINATIONS } from '../../data/listings';
+import { SUGGESTED_DESTINATIONS } from '../../data/destinations';
 import { DestinationBadgeIcon } from '../icons/AirbnbIcons';
 
 export function DestinationPopover({ searchText, onSelect }) {

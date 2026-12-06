@@ -1,4 +1,4 @@
-/* Category Filter Strip */
+/* Category Icon Bar (Official Airbnb horizontal icon + label strip) */
 .ab-cat-bar {
   border-bottom: 1px solid var(--border-hairline);
   background: #ffffff;
@@ -8,40 +8,83 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  gap: 20px;
+  padding-top: 8px;
+  padding-bottom: 4px;
 }
 
-.ab-cat-pills {
+.ab-cat-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+}
+
+.ab-cat-icon-list {
+  display: flex;
+  align-items: center;
+  gap: 28px;
   overflow-x: auto;
-  padding-right: 8px;
+  padding: 4px 12px 0;
 }
 
-.ab-cat-pill {
-  padding: 8px 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-light);
-  font-size: 13px;
+.ab-cat-icon-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px 12px;
+  color: var(--ink-secondary);
+  font-size: 12px;
   font-weight: 500;
-  color: var(--ink-primary);
-  background: #ffffff;
   white-space: nowrap;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  flex-shrink: 0;
+  transition: color 140ms ease;
 }
 
-.ab-cat-pill:hover {
-  border-color: var(--ink-primary);
+.ab-cat-icon-tab:hover {
+  color: var(--ink-primary);
 }
 
-.ab-cat-pill.is-active {
-  background: var(--ink-primary);
-  color: #ffffff;
-  border-color: var(--ink-primary);
+.ab-cat-icon-tab.is-active {
+  color: var(--ink-primary);
   font-weight: 600;
+}
+
+.ab-cat-icon-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink-primary);
+}
+
+.ab-cat-scroll-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-55%);
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ab-cat-scroll-btn.is-left {
+  left: 0;
+}
+
+.ab-cat-scroll-btn.is-right {
+  right: 0;
 }
 
 .ab-cat-actions {
@@ -49,6 +92,7 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  padding-bottom: 6px;
 }
 
 .ab-filters-btn {
@@ -754,4 +798,89 @@
   .ab-results-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Search results toolbar, chips, sort & map toggle */
+.ab-results-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.ab-active-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ab-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ab-active-chip:hover {
+  border-color: var(--ink-primary);
+}
+
+.ab-sort-select {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  font-size: 13px;
+  font-weight: 600;
+  background: #ffffff;
+}
+
+.ab-map-move-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ab-map-move-toggle input {
+  accent-color: var(--ink-primary);
+}
+
+/* Continue exploring band */
+.ab-continue-exploring {
+  margin-top: 12px;
+  padding: 28px 0 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.ab-continue-exploring h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ab-continue-btn {
+  height: 46px;
+  padding: 0 24px;
+  border-radius: var(--radius-sm);
+  background: var(--ink-primary);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ab-continue-btn:hover {
+  background: #000000;
 }

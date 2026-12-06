@@ -1,0 +1,529 @@
+import { useEffect, useState } from 'react';
+import { formatMoney } from '../utils/currency';
+import { computeNights, formatShortDate } from '../utils/dates';
+import { SmartImage } from '../components/common/SmartImage';
+import {
+  AmenityIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  HeartIcon,
+  LaurelIcon,
+  MinusIcon,
+  PlusIcon,
+  ShareIcon,
+  StarIcon,
+} from '../components/icons/AirbnbIcons';
+import { SleepArrangements } from '../components/ListingDetail/SleepArrangements';
+import { AmenitiesModal } from '../components/ListingDetail/AmenitiesModal';
+import { InlineAvailabilityCalendar } from '../components/ListingDetail/InlineAvailabilityCalendar';
+import { MeetYourHost } from '../components/ListingDetail/MeetYourHost';
+import { ThingsToKnow } from '../components/ListingDetail/ThingsToKnow';
+import { ShareModal } from '../components/ListingDetail/ShareModal';
+import { ReportListingModal } from '../components/ListingDetail/ReportListingModal';
+import { ReviewSummaryModal } from '../components/ListingDetail/ReviewSummaryModal';
+
+const AMENITY_LABELS = {
+  wifi: 'Fast Wi-Fi (200+ Mbps)',
+  pool: 'Private / Resort Pool',
+  ac: 'Air conditioning',
+  kitchen: 'Fully equipped kitchen',
+  parking: 'Free parking on premises',
+  workspace: 'Dedicated workspace',
+  tv: '4K HDTV with streaming',
+  pets: 'Pets allowed',
+  washer: 'Washing machine',
+  dryer: 'Dryer',
+  hairdryer: 'Hair dryer',
+  iron: 'Iron',
+  smoke_alarm: 'Smoke alarm',
+  first_aid: 'First aid kit',
+};
+
+const RATING_CATEGORIES = [
+  { label: 'Cleanliness', score: '4.9' },
+  { label: 'Accuracy', score: '5.0' },
+  { label: 'Check-in', score: '4.9' },
+  { label: 'Communication', score: '5.0' },
+  { label: 'Location', score: '4.9' },
+  { label: 'Value', score: '4.8' },
+];
+
+export function ListingDetailPage({
+  listing,
+  currency,
+  isSaved,
+  onToggleSave,
+  onOpenWishlistPicker,
+  onClose,
+  onProceedToReserve,
+  onMessageHost,
+  onShowToast,
+  initialCheckIn,
+  initialCheckOut,
+  initialGuests,
+}) {
+  const [showGallery, setShowGallery] = useState(false);
+  const [showAllAmenities, setShowAllAmenities] = useState(false);
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+
+  const [checkIn, setCheckIn] = useState(initialCheckIn || new Date(2026, 11, 12));
+  const [checkOut, setCheckOut] = useState(
+    initialCheckOut || new Date(2026, 11, 12 + (listing.nights || 2))
+  );
+  const [guestCount, setGuestCount] = useState(
+    Math.min(listing.guests || 2, Math.max(1, initialGuests || 2))
+  );
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === 'Escape' && !showAllAmenities && !showAllReviews && !showShare && !showReport) {
+        if (showGallery) setShowGallery(false);
+        else onClose();
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [onClose, showGallery, showAllAmenities, showAllReviews, showShare, showReport]);
+
+  const isStay = listing.pillar === 'homes';
+  const nights = isStay ? computeNights(checkIn, checkOut, listing.nights || 2) : 1;
+  const unitCount = isStay ? nights : guestCount;
+  const baseSubtotal = listing.pricePerNight * unitCount;
+  const cleaningFee = isStay ? 850 : 0;
+  const serviceFee = Math.round(baseSubtotal * 0.14);
+  const gstTax = Math.round((baseSubtotal + cleaningFee) * 0.12);
+  const grandTotal = baseSubtotal + cleaningFee + serviceFee + gstTax;
+
+  const galleryImages = [...(listing.images || [])];
+  while (galleryImages.length < 5 && galleryImages.length > 0) {
+    galleryImages.push(galleryImages[galleryImages.length % listing.images.length]);
+  }
+
+  return (
+    <div className="ab-detail-overlay" role="dialog" aria-modal="true" aria-label={listing.fullTitle}>
+      <div className="ab-detail-sheet">
+        <div className="ab-detail-topbar">
+          <button type="button" className="ab-detail-back" onClick={onClose}>
+            <ChevronLeftIcon size={16} />
+            <span>Back to results</span>
+          </button>
+
+          <div className="ab-detail-top-actions">
+            <button type="button" className="ab-detail-action-btn" onClick={() => setShowShare(true)}>
+              <ShareIcon size={15} />
+              <span>Share</span>
+            </button>
+            <button
+              type="button"
+              className="ab-detail-action-btn"
+              onClick={() => {
+                if (isSaved) onToggleSave(listing.id);
+                else onOpenWishlistPicker(listing);
+              }}
+            >
+              <HeartIcon size={16} filled={isSaved} />
+              <span>{isSaved ? 'Saved' : 'Save'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="ab-detail-container">
+          <h1 className="ab-detail-h1">{listing.fullTitle || listing.title}</h1>
+
+          {/* 5-Photo Bento Gallery */}
+          <div className="ab-bento-gallery">
+            <button type="button" className="ab-bento-main" onClick={() => setShowGallery(true)}>
+              <SmartImage src={galleryImages[0]} alt={listing.fullTitle} className="ab-bento-img" />
+            </button>
+            <div className="ab-bento-subgrid">
+              {galleryImages.slice(1, 5).map((img, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="ab-bento-tile"
+                  onClick={() => setShowGallery(true)}
+                >
+                  <SmartImage src={img} alt={`${listing.title} view ${i + 2}`} className="ab-bento-img" />
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="ab-show-all-photos"
+              onClick={() => setShowGallery(true)}
+            >
+              Show all {listing.images.length} photos
+            </button>
+          </div>
+
+          <div className="ab-detail-columns">
+            <div className="ab-detail-left">
+              <div className="ab-detail-overview">
+                <h2>
+                  {isStay
+                    ? `${listing.placeScope || listing.propertyType} in ${listing.neighborhood}, ${listing.city}`
+                    : `${listing.propertyType} in ${listing.city}`}
+                </h2>
+                <p>
+                  {isStay
+                    ? `${listing.guests} guests · ${listing.bedrooms} bedroom${
+                        listing.bedrooms > 1 ? 's' : ''
+                      } · ${listing.beds} bed${listing.beds > 1 ? 's' : ''} · ${
+                        listing.bathrooms
+                      } bathroom${listing.bathrooms > 1 ? 's' : ''}`
+                    : `${listing.dateLabel} · Up to ${listing.guests} guests`}
+                </p>
+              </div>
+
+              {listing.isGuestFavourite && (
+                <div className="ab-laurel-box">
+                  <div className="ab-laurel-badge">
+                    <LaurelIcon size={22} />
+                    <span>
+                      Guest
+                      <br />
+                      favourite
+                    </span>
+                    <LaurelIcon flip size={22} />
+                  </div>
+                  <div className="ab-laurel-copy">
+                    One of the most loved {isStay ? 'homes' : 'listings'} on Airbnb based on ratings,
+                    reviews and reliability
+                  </div>
+                  <div className="ab-laurel-metrics">
+                    <button
+                      type="button"
+                      className="ab-laurel-stat tabular-nums"
+                      onClick={() => setShowAllReviews(true)}
+                    >
+                      <strong>{listing.rating.toFixed(2)}</strong>
+                      <div className="ab-stars-row">
+                        <StarIcon size={10} />
+                        <StarIcon size={10} />
+                        <StarIcon size={10} />
+                        <StarIcon size={10} />
+                        <StarIcon size={10} />
+                      </div>
+                    </button>
+                    <div className="ab-laurel-sep" />
+                    <button
+                      type="button"
+                      className="ab-laurel-stat tabular-nums"
+                      onClick={() => setShowAllReviews(true)}
+                    >
+                      <strong>{listing.reviewsCount}</strong>
+                      <span>Reviews</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="ab-host-row">
+                <SmartImage
+                  src={listing.host.avatar}
+                  alt={listing.host.name}
+                  className="ab-host-avatar"
+                />
+                <div>
+                  <div className="ab-host-name">Hosted by {listing.host.name}</div>
+                  <div className="ab-host-meta">
+                    {listing.host.isSuperhost ? 'Superhost · ' : ''}
+                    {listing.host.years} years hosting
+                  </div>
+                </div>
+              </div>
+
+              <div className="ab-highlights">
+                {listing.selfCheckIn && (
+                  <div className="ab-highlight-item">
+                    <AmenityIcon name="door" size={24} />
+                    <div>
+                      <strong>Self check-in</strong>
+                      <p>Check yourself in with the smartlock or keybox.</p>
+                    </div>
+                  </div>
+                )}
+                <div className="ab-highlight-item">
+                  <AmenityIcon name="shield" size={24} />
+                  <div>
+                    <strong>AirCover booking protection</strong>
+                    <p>Every booking includes free protection from Host cancellations and listing inaccuracies.</p>
+                  </div>
+                </div>
+                <div className="ab-highlight-item">
+                  <AmenityIcon name="calendar" size={24} />
+                  <div>
+                    <strong>Free cancellation before 10 Dec</strong>
+                    <p>Get a full refund if you change your plans.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ab-detail-section">
+                <p className="ab-detail-desc">{listing.description}</p>
+              </div>
+
+              {isStay && <SleepArrangements sleepRooms={listing.sleepRooms} />}
+
+              {listing.amenities && listing.amenities.length > 0 && (
+                <div className="ab-detail-section">
+                  <h3>What this place offers</h3>
+                  <div className="ab-amenities-grid">
+                    {listing.amenities.slice(0, 8).map((a) => (
+                      <div key={a} className="ab-amenity-row">
+                        <AmenityIcon name={a} size={22} />
+                        <span>{AMENITY_LABELS[a] || a}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="ab-btn-outline"
+                    style={{ marginTop: 22 }}
+                    onClick={() => setShowAllAmenities(true)}
+                  >
+                    Show all {listing.amenities.length} amenities
+                  </button>
+                </div>
+              )}
+
+              {isStay && (
+                <InlineAvailabilityCalendar
+                  city={listing.city}
+                  checkIn={checkIn}
+                  checkOut={checkOut}
+                  nights={nights}
+                  onChangeDates={(inD, outD) => {
+                    setCheckIn(inD);
+                    setCheckOut(outD);
+                  }}
+                />
+              )}
+
+              {/* Reviews */}
+              <div className="ab-detail-section">
+                <div className="ab-reviews-headline tabular-nums">
+                  <StarIcon size={18} />
+                  <span>
+                    {listing.rating.toFixed(2)} · {listing.reviewsCount} reviews
+                  </span>
+                </div>
+
+                <div className="ab-rating-bars">
+                  {RATING_CATEGORIES.map((cat) => (
+                    <div key={cat.label} className="ab-rating-bar-row">
+                      <span>{cat.label}</span>
+                      <div className="ab-bar-right">
+                        <div className="ab-bar-track">
+                          <div
+                            className="ab-bar-fill"
+                            style={{ width: `${(parseFloat(cat.score) / 5) * 100}%` }}
+                          />
+                        </div>
+                        <span className="tabular-nums">{cat.score}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="ab-reviews-grid">
+                  {listing.reviews.slice(0, 4).map((rev) => (
+                    <div key={rev.id} className="ab-review-card">
+                      <div className="ab-review-author">
+                        <span className="ab-review-avatar">{rev.author.charAt(0)}</span>
+                        <div>
+                          <strong>{rev.author}</strong>
+                          <div>{rev.city}</div>
+                        </div>
+                      </div>
+                      <div className="ab-review-date">★★★★★ · {rev.date}</div>
+                      <p className="ab-review-text">{rev.text}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className="ab-btn-outline"
+                  style={{ marginTop: 24 }}
+                  onClick={() => setShowAllReviews(true)}
+                >
+                  Show all {listing.reviewsCount} reviews
+                </button>
+              </div>
+
+              <MeetYourHost listing={listing} onMessageHost={onMessageHost} />
+
+              <ThingsToKnow listing={listing} onOpenReport={() => setShowReport(true)} />
+            </div>
+
+            {/* Right Sticky Reservation Box */}
+            <aside className="ab-detail-right">
+              <div className="ab-reserve-card">
+                <div className="ab-reserve-price-head tabular-nums">
+                  <strong>{formatMoney(listing.pricePerNight, currency)}</strong>{' '}
+                  <span>{listing.priceUnit ? `/ ${listing.priceUnit}` : 'night'}</span>
+                </div>
+
+                <div className="ab-reserve-box">
+                  {isStay && (
+                    <div className="ab-reserve-row-split">
+                      <div className="ab-reserve-cell">
+                        <span className="ab-reserve-label">CHECK-IN</span>
+                        <span className="ab-reserve-val">
+                          {checkIn ? formatShortDate(checkIn) : 'Add date'}
+                        </span>
+                      </div>
+                      <div className="ab-reserve-cell is-right">
+                        <span className="ab-reserve-label">CHECKOUT</span>
+                        <span className="ab-reserve-val">
+                          {checkOut ? formatShortDate(checkOut) : `${nights} nights`}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="ab-reserve-cell is-full">
+                    <div>
+                      <span className="ab-reserve-label">GUESTS</span>
+                      <span className="ab-reserve-val">
+                        {guestCount} guest{guestCount > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                    <div className="ab-mini-stepper">
+                      <button
+                        type="button"
+                        disabled={guestCount <= 1}
+                        onClick={() => setGuestCount((g) => Math.max(1, g - 1))}
+                        aria-label="Decrease guests"
+                      >
+                        <MinusIcon size={11} />
+                      </button>
+                      <span className="tabular-nums">{guestCount}</span>
+                      <button
+                        type="button"
+                        disabled={guestCount >= (listing.guests || 8)}
+                        onClick={() => setGuestCount((g) => Math.min(listing.guests || 8, g + 1))}
+                        aria-label="Increase guests"
+                      >
+                        <PlusIcon size={11} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="ab-rausch-cta"
+                  onClick={() =>
+                    onProceedToReserve({
+                      listing,
+                      nights,
+                      checkInLabel: checkIn ? formatShortDate(checkIn) : '12 Dec',
+                      checkOutLabel: checkOut ? formatShortDate(checkOut) : '14 Dec',
+                      guests: guestCount,
+                      totalInr: grandTotal,
+                    })
+                  }
+                >
+                  Reserve
+                </button>
+
+                <p className="ab-reserve-note">You won&apos;t be charged yet</p>
+
+                <div className="ab-price-breakdown tabular-nums">
+                  <div className="ab-breakdown-row">
+                    <span>
+                      {formatMoney(listing.pricePerNight, currency)} × {unitCount}{' '}
+                      {isStay
+                        ? `night${unitCount > 1 ? 's' : ''}`
+                        : `${listing.priceUnit || 'guest'}${unitCount > 1 ? 's' : ''}`}
+                    </span>
+                    <span>{formatMoney(baseSubtotal, currency)}</span>
+                  </div>
+                  {cleaningFee > 0 && (
+                    <div className="ab-breakdown-row">
+                      <span>Cleaning fee</span>
+                      <span>{formatMoney(cleaningFee, currency)}</span>
+                    </div>
+                  )}
+                  <div className="ab-breakdown-row">
+                    <span>Airbnb service fee</span>
+                    <span>{formatMoney(serviceFee, currency)}</span>
+                  </div>
+                  <div className="ab-breakdown-row">
+                    <span>Taxes (GST 12%)</span>
+                    <span>{formatMoney(gstTax, currency)}</span>
+                  </div>
+                  <div className="ab-breakdown-total">
+                    <span>Total</span>
+                    <span>{formatMoney(grandTotal, currency)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {listing.rareFind && (
+                <div className="ab-rare-find-box">
+                  <span className="ab-rare-diamond" aria-hidden="true">💎</span>
+                  <div>
+                    <strong>This is a rare find.</strong> {listing.host.name}&apos;s place is usually
+                    booked.
+                  </div>
+                </div>
+              )}
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      {/* Categorized Photo Tour Lightbox */}
+      {showGallery && (
+        <div className="ab-lightbox" role="dialog" aria-label="Photo tour">
+          <div className="ab-lightbox-head">
+            <button type="button" onClick={() => setShowGallery(false)}>
+              <CloseIcon size={18} />
+              <span>Close photos</span>
+            </button>
+          </div>
+          <div className="ab-lightbox-grid">
+            {listing.images.map((src, idx) => (
+              <SmartImage
+                key={idx}
+                src={src}
+                alt={`${listing.title} photo ${idx + 1}`}
+                className="ab-lightbox-img"
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showAllAmenities && (
+        <AmenitiesModal amenities={listing.amenities} onClose={() => setShowAllAmenities(false)} />
+      )}
+      {showAllReviews && (
+        <ReviewSummaryModal listing={listing} onClose={() => setShowAllReviews(false)} />
+      )}
+      {showShare && (
+        <ShareModal
+          listing={listing}
+          onClose={() => setShowShare(false)}
+          onShowToast={onShowToast}
+        />
+      )}
+      {showReport && (
+        <ReportListingModal
+          listing={listing}
+          onClose={() => setShowReport(false)}
+          onShowToast={onShowToast}
+        />
+      )}
+    </div>
+  );
+}

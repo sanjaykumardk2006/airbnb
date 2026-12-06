@@ -379,6 +379,52 @@ export function AmenityIcon({ name, size = 22 }) {
           <path d="m9 12 2 2 4-4" />
         </svg>
       );
+    case 'washer':
+    case 'dryer':
+      return (
+        <svg {...props}>
+          <rect x="4" y="2" width="16" height="20" rx="2" />
+          <circle cx="12" cy="13" r="4" />
+          <line x1="7" y1="6" x2="9" y2="6" />
+        </svg>
+      );
+    case 'hairdryer':
+    case 'iron':
+      return (
+        <svg {...props}>
+          <path d="M4 17h14l2-5c0-3-2-5-5-5H9" />
+          <path d="M4 17c0-2 2-3 5-3h9" />
+        </svg>
+      );
+    case 'smoke_alarm':
+    case 'first_aid':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v8M8 12h8" />
+        </svg>
+      );
+    case 'bed':
+      return (
+        <svg {...props}>
+          <path d="M2 18v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5" />
+          <path d="M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4" />
+          <path d="M2 18h20" />
+        </svg>
+      );
+    case 'flag':
+      return (
+        <svg {...props}>
+          <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+          <line x1="4" y1="22" x2="4" y2="15" />
+        </svg>
+      );
+    case 'message':
+      return (
+        <svg {...props}>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      );
     default:
       return (
         <svg {...props}>

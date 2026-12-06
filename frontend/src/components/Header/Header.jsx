@@ -29,6 +29,7 @@ export function Header({
   isCompact,
   wishlistCount,
   tripsCount,
+  messagesCount = 0,
   currentUser,
   onOpenAuth,
   onLogout,
@@ -36,7 +37,8 @@ export function Header({
   onOpenLanguage,
   onOpenSaved,
   onOpenTrips,
-  onShowToast,
+  onOpenMessages,
+  onOpenHelp,
 }) {
   const [activeField, setActiveField] = useState(null); // null | 'where' | 'checkin' | 'checkout' | 'who'
   const [menuOpen, setMenuOpen] = useState(false);
@@ -300,6 +302,17 @@ export function Header({
                       <span>Trips</span>
                       {tripsCount > 0 && <span className="ab-count-pill">{tripsCount}</span>}
                     </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenMessages();
+                      }}
+                    >
+                      <span>Messages</span>
+                      {messagesCount > 0 && <span className="ab-count-pill">{messagesCount}</span>}
+                    </button>
                     <div className="ab-dropdown-divider" />
                     <button
                       type="button"
@@ -326,7 +339,7 @@ export function Header({
                       className="ab-dropdown-item"
                       onClick={() => {
                         setMenuOpen(false);
-                        onShowToast('AirCover 24×7 India Help Centre is available on all bookings.');
+                        onOpenHelp();
                       }}
                     >
                       Help Centre

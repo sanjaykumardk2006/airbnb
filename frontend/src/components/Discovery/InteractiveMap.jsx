@@ -15,30 +15,26 @@ export function InteractiveMap({
 }) {
   const [zoom, setZoom] = useState(1);
   const [pinnedId, setPinnedId] = useState(null);
+  const [searchAsMove, setSearchAsMove] = useState(true);
 
   const pinnedItem = items.find((x) => x.id === pinnedId) || null;
 
   return (
     <div className="ab-map-box" aria-label={`Map of ${locationLabel || 'India'}`}>
-      {/* Stylized vector map canvas */}
       <div
         className="ab-map-canvas"
         style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
         onClick={() => setPinnedId(null)}
       >
-        {/* Subtle terrain, parks, and water bodies */}
         <svg className="ab-map-svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
           <rect width="800" height="720" fill="#EAE6DC" />
-          {/* Parks */}
           <path d="M90 120 Q160 80 230 140 T260 270 Q150 280 90 190 Z" fill="#D5E8C8" />
           <path d="M510 420 Q620 390 690 480 T650 610 Q520 580 510 420 Z" fill="#D5E8C8" />
-          {/* River / Coastline */}
           <path
             d="M0 540 C160 520 260 440 420 470 C580 500 680 420 800 450 L800 720 L0 720 Z"
             fill="#C7E3F4"
             opacity="0.72"
           />
-          {/* Arterial Roads */}
           <g stroke="#FFFFFF" strokeWidth="6" fill="none" strokeLinecap="round">
             <path d="M0 180 L800 220" />
             <path d="M180 0 L240 720" />
@@ -53,7 +49,6 @@ export function InteractiveMap({
           </g>
         </svg>
 
-        {/* Neighborhood watermarks */}
         <div className="ab-map-region-label" style={{ left: '18%', top: '20%' }}>
           {locationLabel || 'India'} North
         </div>
@@ -61,7 +56,6 @@ export function InteractiveMap({
           Central District
         </div>
 
-        {/* Interactive INR Price Markers */}
         {items.map((item, index) => {
           const isHovered = hoveredId === item.id;
           const isPinned = pinnedId === item.id;
@@ -90,12 +84,16 @@ export function InteractiveMap({
         })}
       </div>
 
-      {/* Top map label */}
-      <div className="ab-map-top-pill">
-        <span>Showing {items.length} stays on map</span>
-      </div>
+      {/* Top official "Search as I move the map" toggle */}
+      <label className="ab-map-top-pill ab-map-move-toggle">
+        <input
+          type="checkbox"
+          checked={searchAsMove}
+          onChange={(e) => setSearchAsMove(e.target.checked)}
+        />
+        <span>Search as I move the map</span>
+      </label>
 
-      {/* Zoom controls */}
       <div className="ab-map-zoom-controls">
         <button
           type="button"
@@ -114,7 +112,6 @@ export function InteractiveMap({
         </button>
       </div>
 
-      {/* Floating Preview Card when pin clicked */}
       {pinnedItem && (
         <div className="ab-map-preview-card" onClick={() => onSelectListing(pinnedItem)}>
           <div className="ab-map-preview-media">
@@ -156,7 +153,8 @@ export function InteractiveMap({
             </div>
             <div className="ab-card-sub">{pinnedItem.fullTitle}</div>
             <div className="ab-map-preview-price tabular-nums">
-              <strong>{formatMoney(pinnedItem.pricePerNight, currency)}</strong> night
+              <strong>{formatMoney(pinnedItem.pricePerNight, currency)}</strong>{' '}
+              {pinnedItem.priceUnit ? `/ ${pinnedItem.priceUnit}` : 'night'}
             </div>
           </div>
         </div>
