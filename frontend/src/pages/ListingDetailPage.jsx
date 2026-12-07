@@ -4,6 +4,7 @@ import { computeNights, formatShortDate } from '../utils/dates';
 import { SmartImage } from '../components/common/SmartImage';
 import {
   AmenityIcon,
+  CheckIcon,
   ChevronLeftIcon,
   CloseIcon,
   HeartIcon,
@@ -63,10 +64,12 @@ export function ListingDetailPage({
   initialGuests,
 }) {
   const [showGallery, setShowGallery] = useState(false);
+  const [activeTourFilter, setActiveTourFilter] = useState('All');
   const [showAllAmenities, setShowAllAmenities] = useState(false);
   const [showAllReviews, setShowAllReviews] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [showReserveCal, setShowReserveCal] = useState(false);
 
   const [checkIn, setCheckIn] = useState(initialCheckIn || new Date(2026, 11, 12));
   const [checkOut, setCheckOut] = useState(
@@ -80,6 +83,7 @@ export function ListingDetailPage({
     function onKey(e) {
       if (e.key === 'Escape' && !showAllAmenities && !showAllReviews && !showShare && !showReport) {
         if (showGallery) setShowGallery(false);
+        else if (showReserveCal) setShowReserveCal(false);
         else onClose();
       }
     }
@@ -89,7 +93,7 @@ export function ListingDetailPage({
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [onClose, showGallery, showAllAmenities, showAllReviews, showShare, showReport]);
+  }, [onClose, showGallery, showReserveCal, showAllAmenities, showAllReviews, showShare, showReport]);
 
   const isStay = listing.pillar === 'homes';
   const nights = isStay ? computeNights(checkIn, checkOut, listing.nights || 2) : 1;
@@ -104,6 +108,16 @@ export function ListingDetailPage({
   while (galleryImages.length < 5 && galleryImages.length > 0) {
     galleryImages.push(galleryImages[galleryImages.length % listing.images.length]);
   }
+
+  const photoTour = listing.photoTour || galleryImages.map((url, idx) => ({
+    label: `Photo ${idx + 1}`,
+    url,
+  }));
+  const tourTabs = ['All', ...Array.from(new Set(photoTour.map((p) => p.label)))];
+  const visibleTourPhotos =
+    activeTourFilter === 'All'
+      ? photoTour
+      : photoTour.filter((p) => p.label === activeTourFilter);
 
   return (
     <div className="ab-detail-overlay" role="dialog" aria-modal="true" aria-label={listing.fullTitle}>
@@ -139,7 +153,7 @@ export function ListingDetailPage({
           {/* 5-Photo Bento Gallery */}
           <div className="ab-bento-gallery">
             <button type="button" className="ab-bento-main" onClick={() => setShowGallery(true)}>
-              <SmartImage src={galleryImages[0]} alt={listing.fullTitle} className="ab-bento-img" />
+              <SmartImage src={galleryImages[0]} alt={listing.fullTitle} className="ab-bento-img" loading="eager" />
             </button>
             <div className="ab-bento-subgrid">
               {galleryImages.slice(1, 5).map((img, i) => (
@@ -149,7 +163,7 @@ export function ListingDetailPage({
                   className="ab-bento-tile"
                   onClick={() => setShowGallery(true)}
                 >
-                  <SmartImage src={img} alt={`${listing.title} view ${i + 2}`} className="ab-bento-img" />
+                  <SmartImage src={img} alt={`${listing.title} view ${i + 2}`} className="ab-bento-img" loading="eager" />
                 </button>
               ))}
             </div>
@@ -158,7 +172,7 @@ export function ListingDetailPage({
               className="ab-show-all-photos"
               onClick={() => setShowGallery(true)}
             >
-              Show all {listing.images.length} photos
+              Show all {photoTour.length} photos
             </button>
           </div>
 
@@ -168,7 +182,7 @@ export function ListingDetailPage({
                 <h2>
                   {isStay
                     ? `${listing.placeScope || listing.propertyType} in ${listing.neighborhood}, ${listing.city}`
-                    : `${listing.propertyType} in ${listing.city}`}
+                    : `${listing.propertyType} in ${listing.neighborhood}, ${listing.city}`}
                 </h2>
                 <p>
                   {isStay
@@ -269,9 +283,38 @@ export function ListingDetailPage({
                 <p className="ab-detail-desc">{listing.description}</p>
               </div>
 
+              {/* Experience / Service Specific Sections */}
+              {!isStay && listing.includedItems && listing.includedItems.length > 0 && (
+                <div className="ab-detail-section">
+                  <h3>What&apos;s included</h3>
+                  <div className="ab-included-list">
+                    {listing.includedItems.map((inc) => (
+                      <div key={inc} className="ab-included-item">
+                        <CheckIcon size={16} />
+                        <span>{inc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!isStay && listing.itinerary && listing.itinerary.length > 0 && (
+                <div className="ab-detail-section">
+                  <h3>{listing.pillar === 'experiences' ? "What you'll do" : 'How it works'}</h3>
+                  <ol className="ab-itinerary-list">
+                    {listing.itinerary.map((step, i) => (
+                      <li key={i}>
+                        <span className="ab-itinerary-step-num">{i + 1}</span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
               {isStay && <SleepArrangements sleepRooms={listing.sleepRooms} />}
 
-              {listing.amenities && listing.amenities.length > 0 && (
+              {isStay && listing.amenities && listing.amenities.length > 0 && (
                 <div className="ab-detail-section">
                   <h3>What this place offers</h3>
                   <div className="ab-amenities-grid">
@@ -358,6 +401,29 @@ export function ListingDetailPage({
                 </button>
               </div>
 
+              {/* Where you'll be */}
+              <div className="ab-detail-section">
+                <h3>Where you&apos;ll be</h3>
+                <p className="ab-inline-cal-sub" style={{ marginTop: 0, marginBottom: 14 }}>
+                  {listing.neighborhood}, {listing.city}, India
+                </p>
+                <div className="ab-detail-minimap">
+                  <svg viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">
+                    <rect width="640" height="220" fill="#EAE6DC" />
+                    <path d="M60 40 Q140 20 190 90 T130 170 Z" fill="#D5E8C8" />
+                    <path d="M440 120 Q530 90 600 160 L640 220 L400 220 Z" fill="#C7E3F4" opacity="0.7" />
+                    <g stroke="#FFFFFF" strokeWidth="5" fill="none">
+                      <path d="M0 90 L640 115" />
+                      <path d="M220 0 L260 220" />
+                      <path d="M460 0 L430 220" />
+                    </g>
+                  </svg>
+                  <div className="ab-minimap-pulse">
+                    <span>🏠</span>
+                  </div>
+                </div>
+              </div>
+
               <MeetYourHost listing={listing} onMessageHost={onMessageHost} />
 
               <ThingsToKnow listing={listing} onOpenReport={() => setShowReport(true)} />
@@ -373,7 +439,11 @@ export function ListingDetailPage({
 
                 <div className="ab-reserve-box">
                   {isStay && (
-                    <div className="ab-reserve-row-split">
+                    <button
+                      type="button"
+                      className="ab-reserve-row-split ab-reserve-date-btn"
+                      onClick={() => setShowReserveCal((prev) => !prev)}
+                    >
                       <div className="ab-reserve-cell">
                         <span className="ab-reserve-label">CHECK-IN</span>
                         <span className="ab-reserve-val">
@@ -383,10 +453,10 @@ export function ListingDetailPage({
                       <div className="ab-reserve-cell is-right">
                         <span className="ab-reserve-label">CHECKOUT</span>
                         <span className="ab-reserve-val">
-                          {checkOut ? formatShortDate(checkOut) : `${nights} nights`}
+                          {checkOut ? formatShortDate(checkOut) : 'Add date'}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   )}
 
                   <div className="ab-reserve-cell is-full">
@@ -417,6 +487,30 @@ export function ListingDetailPage({
                     </div>
                   </div>
                 </div>
+
+                {showReserveCal && isStay && (
+                  <div className="ab-reserve-cal-drawer">
+                    <InlineAvailabilityCalendar
+                      city={listing.city}
+                      checkIn={checkIn}
+                      checkOut={checkOut}
+                      nights={nights}
+                      onChangeDates={(inD, outD) => {
+                        setCheckIn(inD);
+                        setCheckOut(outD);
+                        if (inD && outD) setShowReserveCal(false);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="ab-btn-dark"
+                      style={{ width: '100%', height: 38, fontSize: 13 }}
+                      onClick={() => setShowReserveCal(false)}
+                    >
+                      Close calendar
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -488,17 +582,34 @@ export function ListingDetailPage({
           <div className="ab-lightbox-head">
             <button type="button" onClick={() => setShowGallery(false)}>
               <CloseIcon size={18} />
-              <span>Close photos</span>
+              <span>Close photo tour</span>
             </button>
+
+            <div className="ab-lightbox-tabs no-scrollbar">
+              {tourTabs.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`ab-flex-pill ${activeTourFilter === t ? 'is-selected' : ''}`}
+                  onClick={() => setActiveTourFilter(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
+
           <div className="ab-lightbox-grid">
-            {listing.images.map((src, idx) => (
-              <SmartImage
-                key={idx}
-                src={src}
-                alt={`${listing.title} photo ${idx + 1}`}
-                className="ab-lightbox-img"
-              />
+            {visibleTourPhotos.map((photo, idx) => (
+              <figure key={idx} className="ab-lightbox-figure">
+                <SmartImage
+                  src={photo.url}
+                  alt={`${listing.title} — ${photo.label}`}
+                  className="ab-lightbox-img"
+                  loading="eager"
+                />
+                <figcaption>{photo.label}</figcaption>
+              </figure>
             ))}
           </div>
         </div>

@@ -410,7 +410,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  pointer-events: none;
+  z-index: 2;
 }
 
 .ab-card-dot {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatMoney } from '../../utils/currency';
 import { SmartImage } from '../common/SmartImage';
 import { ChevronLeftIcon, ChevronRightIcon, HeartIcon, StarIcon } from '../icons/AirbnbIcons';
@@ -15,12 +15,13 @@ export function ListingCard({
 }) {
   const [imgIdx, setImgIdx] = useState(0);
   const [popping, setPopping] = useState(false);
+  const touchStartX = useRef(null);
 
   const images = item.images || [];
   const totalImages = images.length;
 
   function stepImage(e, delta) {
-    e.stopPropagation();
+    if (e) e.stopPropagation();
     if (totalImages <= 1) return;
     setImgIdx((prev) => (prev + delta + totalImages) % totalImages);
   }
@@ -30,6 +31,19 @@ export function ListingCard({
     setPopping(true);
     setTimeout(() => setPopping(false), 280);
     onToggleSave(item.id);
+  }
+
+  function handleTouchStart(e) {
+    touchStartX.current = e.touches[0].clientX;
+  }
+
+  function handleTouchEnd(e) {
+    if (touchStartX.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(dx) > 36) {
+      stepImage(null, dx < 0 ? 1 : -1);
+    }
   }
 
   const baseNights = item.nights || 1;
@@ -44,7 +58,11 @@ export function ListingCard({
       onMouseEnter={() => onHover && onHover(item.id)}
       onMouseLeave={() => onHover && onHover(null)}
     >
-      <div className="ab-card-media">
+      <div
+        className="ab-card-media"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         <SmartImage
           src={images[imgIdx]}
           alt={item.fullTitle || item.title}
@@ -82,9 +100,18 @@ export function ListingCard({
               <ChevronRightIcon size={12} />
             </button>
 
-            <div className="ab-card-dots" aria-hidden="true">
+            <div className="ab-card-dots" role="tablist" aria-label="Listing photos">
               {images.slice(0, 5).map((_, idx) => (
-                <span key={idx} className={`ab-card-dot ${idx === imgIdx ? 'is-active' : ''}`} />
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Photo ${idx + 1}`}
+                  className={`ab-card-dot ${idx === imgIdx ? 'is-active' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImgIdx(idx);
+                  }}
+                />
               ))}
             </div>
           </>

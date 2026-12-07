@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatMoney } from '../utils/currency';
 import { CloseIcon, ListIcon, MapIcon } from '../components/icons/AirbnbIcons';
 import { ListingCard } from '../components/Discovery/ListingCard';
 import { InteractiveMap } from '../components/Discovery/InteractiveMap';
@@ -14,12 +15,13 @@ export function SearchResultsPage({
   onSelectListing,
   onClearDestination,
   onClearCategory,
+  onPatchFilters,
   onClearAll,
   showTotalWithTaxes,
 }) {
   const [hoveredId, setHoveredId] = useState(null);
   const [mobileShowMap, setMobileShowMap] = useState(false);
-  const [sortBy, setSortBy] = useState('relevance'); // 'relevance' | 'price_asc' | 'price_desc' | 'rating'
+  const [sortBy, setSortBy] = useState('relevance');
 
   const sortedItems = useMemo(() => {
     const copy = [...items];
@@ -30,17 +32,46 @@ export function SearchResultsPage({
   }, [items, sortBy]);
 
   const chips = [];
-  if (locationLabel) {
+  if (locationLabel && locationLabel !== activeCategory) {
     chips.push({ id: 'where', label: locationLabel, onRemove: onClearDestination });
   }
   if (activeCategory && activeCategory !== 'all') {
     chips.push({ id: 'cat', label: activeCategory, onRemove: onClearCategory });
   }
   if (filters.propertyType !== 'Any type') {
-    chips.push({ id: 'ptype', label: filters.propertyType, onRemove: onClearAll });
+    chips.push({
+      id: 'ptype',
+      label: filters.propertyType,
+      onRemove: () => onPatchFilters({ propertyType: 'Any type' }),
+    });
+  }
+  if (filters.minPrice > 1500 || filters.maxPrice < 20000) {
+    chips.push({
+      id: 'price',
+      label: `${formatMoney(filters.minPrice, currency)} – ${formatMoney(filters.maxPrice, currency)}`,
+      onRemove: () => onPatchFilters({ minPrice: 1500, maxPrice: 20000 }),
+    });
   }
   if (filters.guestFavouriteOnly) {
-    chips.push({ id: 'gf', label: 'Guest favourite', onRemove: onClearAll });
+    chips.push({
+      id: 'gf',
+      label: 'Guest favourite',
+      onRemove: () => onPatchFilters({ guestFavouriteOnly: false }),
+    });
+  }
+  if (filters.instantBook) {
+    chips.push({
+      id: 'ib',
+      label: 'Instant Book',
+      onRemove: () => onPatchFilters({ instantBook: false }),
+    });
+  }
+  if (filters.selfCheckIn) {
+    chips.push({
+      id: 'sci',
+      label: 'Self check-in',
+      onRemove: () => onPatchFilters({ selfCheckIn: false }),
+    });
   }
 
   return (

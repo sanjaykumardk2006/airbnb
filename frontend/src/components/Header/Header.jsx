@@ -371,6 +371,14 @@ export function Header({
                       value={searchState.where}
                       onFocus={() => setActiveField('where')}
                       onChange={(e) => onUpdateSearch({ where: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          setActiveField(null);
+                          setForceExpanded(false);
+                          onSubmitSearch();
+                        }
+                      }}
                     />
                     {searchState.where && (
                       <button
@@ -592,6 +600,34 @@ export function Header({
                     </button>
                   )
                 )}
+              </div>
+            </div>
+
+            <div className="ab-mobile-sheet-card">
+              <h3>When&apos;s your trip?</h3>
+              <div className="ab-mobile-dest-pills">
+                {[
+                  { label: '12–14 Dec', inD: new Date(2026, 11, 12), outD: new Date(2026, 11, 14) },
+                  { label: '19–21 Dec', inD: new Date(2026, 11, 19), outD: new Date(2026, 11, 21) },
+                  { label: '26–28 Dec', inD: new Date(2026, 11, 26), outD: new Date(2026, 11, 28) },
+                  { label: 'Any week', inD: null, outD: null },
+                ].map((opt) => {
+                  const selected =
+                    (!opt.inD && !searchState.checkIn) ||
+                    (opt.inD &&
+                      searchState.checkIn &&
+                      opt.inD.getTime() === searchState.checkIn.getTime());
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      className={`ab-flex-pill ${selected ? 'is-selected' : ''}`}
+                      onClick={() => onUpdateSearch({ checkIn: opt.inD, checkOut: opt.outD })}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
