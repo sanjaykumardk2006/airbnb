@@ -147,6 +147,28 @@ export function BookingProvider({ children }) {
         },
       };
     });
+
+    window.setTimeout(() => {
+      const reply = {
+        id: `m-reply-${Date.now()}`,
+        sender: 'host',
+        text: `Thanks for reaching out! Yes, ${listing.title} is available for your dates and includes ${
+          listing.selfCheckIn ? '24/7 self check-in' : 'a personal welcome on arrival'
+        }. Let me know if you need airport transfer or local tips in ${listing.city}.`,
+        time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessagesByHost((prev) => {
+        const current = prev[threadId];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [threadId]: {
+            ...current,
+            messages: [...current.messages, reply],
+          },
+        };
+      });
+    }, 650);
   }, []);
 
   return (

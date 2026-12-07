@@ -293,6 +293,7 @@ function AirbnbShell() {
               showToast(`Created wishlist “${col.name}”`);
               return col;
             }}
+            onOpenWishlistPicker={(item) => setWishlistTarget(item)}
             onBackExplore={resetToHome}
           />
         ) : activePage === 'trips' ? (
@@ -326,6 +327,9 @@ function AirbnbShell() {
             onClearCategory={() => {
               setActiveCategory('all');
               if (!searchState.where.trim() && activeFilterCount === 0) setActivePage('discovery');
+            }}
+            onPatchFilters={(patch) => {
+              setFilters((prev) => ({ ...prev, ...patch }));
             }}
             onClearAll={resetToHome}
             showTotalWithTaxes={showTotalWithTaxes}

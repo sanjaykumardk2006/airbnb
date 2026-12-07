@@ -10,6 +10,7 @@ export function WishlistsPage({
   onToggleSave,
   onSelectListing,
   onCreateCollection,
+  onOpenWishlistPicker,
   onBackExplore,
 }) {
   const [selectedCollectionId, setSelectedCollectionId] = useState('all');
@@ -94,15 +95,26 @@ export function WishlistsPage({
       ) : (
         <div className="ab-results-grid" style={{ marginTop: 24 }}>
           {visibleListings.map((item) => (
-            <ListingCard
-              key={item.id}
-              item={item}
-              currency={currency}
-              isSaved={savedIds.includes(item.id)}
-              onToggleSave={onToggleSave}
-              onSelect={onSelectListing}
-              variant="grid"
-            />
+            <div key={item.id}>
+              <ListingCard
+                item={item}
+                currency={currency}
+                isSaved={savedIds.includes(item.id)}
+                onToggleSave={onToggleSave}
+                onSelect={onSelectListing}
+                variant="grid"
+              />
+              {onOpenWishlistPicker && (
+                <button
+                  type="button"
+                  className="ab-reset-link"
+                  style={{ marginTop: 6, fontSize: 12 }}
+                  onClick={() => onOpenWishlistPicker(item)}
+                >
+                  Organize into wishlist
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
