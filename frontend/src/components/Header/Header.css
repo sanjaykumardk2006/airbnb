@@ -38,15 +38,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 32px;
+  gap: 36px;
 }
 
 .ab-pillar-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 4px 12px;
+  gap: 12px;
+  padding: 12px 4px 14px;
   color: var(--ink-secondary);
   font-size: 14px;
   font-weight: 500;
@@ -82,28 +82,34 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .ab-new-badge {
   position: absolute;
-  top: -6px;
-  right: -24px;
+  top: -7px;
+  left: 20px;
   background: linear-gradient(135deg, #3c4f76 0%, #27344f 100%);
   color: #ffffff;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  padding: 2px 6px;
+  line-height: 1;
+  padding: 3px 6px;
   border-radius: var(--radius-pill);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .ab-new-badge.is-sm {
   top: -4px;
-  right: -18px;
+  left: 16px;
   font-size: 8px;
-  padding: 1px 5px;
+  padding: 2px 5px;
 }
 
 /* Compact Scrolled Search Pill */
@@ -231,7 +237,7 @@
 .ab-user-menu-btn {
   height: 40px;
   min-width: 40px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--ink-primary);
@@ -240,6 +246,11 @@
   justify-content: center;
   gap: 8px;
   transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ab-user-menu-btn.is-circle {
+  width: 40px;
+  padding: 0;
 }
 
 .ab-user-menu-btn:hover {
@@ -347,12 +358,13 @@
 .ab-seg {
   position: relative;
   height: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   border-radius: var(--radius-pill);
   text-align: left;
-  padding: 0 24px;
+  padding: 0 22px;
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -367,32 +379,41 @@
 }
 
 .ab-seg-where {
-  flex: 1.35;
-  padding-left: 30px;
+  flex: 1.45;
+  padding-left: 28px;
   cursor: text;
 }
 
 .ab-seg-date {
-  flex: 0.78;
+  flex: 0.85;
 }
 
 .ab-seg-date-wide {
-  flex: 1.3;
+  flex: 1.35;
 }
 
 .ab-seg-who {
-  flex: 1.15;
+  flex: 1.45;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding-right: 9px;
   cursor: pointer;
+}
+
+.ab-date-val-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .ab-who-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 
 .ab-seg-label {
@@ -867,6 +888,14 @@
 
   .ab-host-link {
     display: none;
+  }
+
+  .ab-seg {
+    padding: 0 14px;
+  }
+
+  .ab-seg-where {
+    padding-left: 20px;
   }
 
   .ab-cal-months-grid {

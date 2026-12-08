@@ -249,7 +249,7 @@ export function Header({
               <div className="ab-menu-wrap" ref={menuRef}>
                 <button
                   type="button"
-                  className="ab-user-menu-btn"
+                  className={`ab-user-menu-btn ${currentUser ? '' : 'is-circle'}`}
                   aria-label="Account menu"
                   aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((prev) => !prev)}
@@ -454,46 +454,112 @@ export function Header({
                 {isHomes ? (
                   <>
                     {/* CHECK IN */}
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={0}
                       className={`ab-seg ab-seg-date ${activeField === 'checkin' ? 'is-focused' : ''}`}
                       onClick={() => setActiveField(activeField === 'checkin' ? null : 'checkin')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveField(activeField === 'checkin' ? null : 'checkin');
+                        }
+                      }}
                     >
                       <span className="ab-seg-label">Check in</span>
-                      <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
-                        {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Add dates'}
-                      </span>
-                    </button>
+                      <div className="ab-date-val-row">
+                        <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
+                          {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Add dates'}
+                        </span>
+                        {searchState.checkIn && activeField === 'checkin' && (
+                          <button
+                            type="button"
+                            className="ab-clear-btn"
+                            aria-label="Clear dates"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateSearch({ checkIn: null, checkOut: null });
+                            }}
+                          >
+                            <CloseIcon size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
                     <span className="ab-pill-divider" />
 
                     {/* CHECK OUT */}
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={0}
                       className={`ab-seg ab-seg-date ${activeField === 'checkout' ? 'is-focused' : ''}`}
                       onClick={() => setActiveField(activeField === 'checkout' ? null : 'checkout')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveField(activeField === 'checkout' ? null : 'checkout');
+                        }
+                      }}
                     >
                       <span className="ab-seg-label">Check out</span>
-                      <span className={`ab-seg-val ${searchState.checkOut ? 'is-filled' : ''}`}>
-                        {searchState.checkOut ? formatShortDate(searchState.checkOut) : 'Add dates'}
-                      </span>
-                    </button>
+                      <div className="ab-date-val-row">
+                        <span className={`ab-seg-val ${searchState.checkOut ? 'is-filled' : ''}`}>
+                          {searchState.checkOut ? formatShortDate(searchState.checkOut) : 'Add dates'}
+                        </span>
+                        {searchState.checkOut && activeField === 'checkout' && (
+                          <button
+                            type="button"
+                            className="ab-clear-btn"
+                            aria-label="Clear checkout date"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateSearch({ checkOut: null });
+                            }}
+                          >
+                            <CloseIcon size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </>
                 ) : (
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     className={`ab-seg ab-seg-date-wide ${activeField === 'checkin' ? 'is-focused' : ''}`}
                     onClick={() => setActiveField(activeField === 'checkin' ? null : 'checkin')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveField(activeField === 'checkin' ? null : 'checkin');
+                      }
+                    }}
                   >
                     <span className="ab-seg-label">Date</span>
-                    <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
-                      {searchState.checkIn
-                        ? searchState.checkOut
-                          ? `${formatShortDate(searchState.checkIn)} – ${formatShortDate(searchState.checkOut)}`
-                          : formatShortDate(searchState.checkIn)
-                        : 'Add dates'}
-                    </span>
-                  </button>
+                    <div className="ab-date-val-row">
+                      <span className={`ab-seg-val ${searchState.checkIn ? 'is-filled' : ''}`}>
+                        {searchState.checkIn
+                          ? searchState.checkOut
+                            ? `${formatShortDate(searchState.checkIn)} – ${formatShortDate(searchState.checkOut)}`
+                            : formatShortDate(searchState.checkIn)
+                          : 'Add dates'}
+                      </span>
+                      {searchState.checkIn && activeField === 'checkin' && (
+                        <button
+                          type="button"
+                          className="ab-clear-btn"
+                          aria-label="Clear dates"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateSearch({ checkIn: null, checkOut: null });
+                          }}
+                        >
+                          <CloseIcon size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 <span className="ab-pill-divider" />
@@ -509,6 +575,22 @@ export function Header({
                       {guestLabel || 'Add guests'}
                     </span>
                   </div>
+
+                  {guestLabel && activeField === 'who' && (
+                    <button
+                      type="button"
+                      className="ab-clear-btn"
+                      aria-label="Clear guests"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateSearch({
+                          guests: { adults: 0, children: 0, infants: 0, pets: 0 },
+                        });
+                      }}
+                    >
+                      <CloseIcon size={11} />
+                    </button>
+                  )}
 
                   <button
                     type="button"
