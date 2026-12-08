@@ -38,8 +38,6 @@ import './components/Modals/Modals.css';
 const DEFAULT_FILTERS = {
   propertyType: 'Any type',
   propertyKinds: [],
-  minPrice: 1500,
-  maxPrice: 20000,
   minBedrooms: 0,
   minBeds: 0,
   minBathrooms: 0,
@@ -138,8 +136,7 @@ function AirbnbShell() {
         if ((searchState.guests.pets > 0 || filterDraft.allowsPets) && !item.allowsPets) return false;
         if (activeCategory !== 'all' && !(item.category || []).includes(activeCategory)) return false;
 
-        if (
-          filterDraft.propertyType !== 'Any type' &&
+        if (filterDraft.propertyType !== 'Any type' &&
           (item.placeScope || item.propertyType) !== filterDraft.propertyType
         ) {
           return false;
@@ -150,34 +147,6 @@ function AirbnbShell() {
           !filterDraft.propertyKinds.includes(item.propertyType)
         ) {
           return false;
-        }
-        if (item.pricePerNight < filterDraft.minPrice || item.pricePerNight > filterDraft.maxPrice) {
-          return false;
-        }
-        if (filterDraft.minBedrooms > 0 && item.bedrooms < filterDraft.minBedrooms) return false;
-        if (filterDraft.minBeds > 0 && item.beds < filterDraft.minBeds) return false;
-        if ((filterDraft.minBathrooms || 0) > 0 && item.bathrooms < filterDraft.minBathrooms) {
-          return false;
-        }
-        if (filterDraft.instantBook && !item.instantBook) return false;
-        if (filterDraft.selfCheckIn && !item.selfCheckIn) return false;
-        if (filterDraft.freeCancellation && !item.freeCancellation) return false;
-        if (filterDraft.guestFavouriteOnly && !item.isGuestFavourite) return false;
-        if (filterDraft.isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
-        if (filterDraft.amenities.length > 0) {
-          const hasAll = filterDraft.amenities.every((a) => (item.amenities || []).includes(a));
-          if (!hasAll) return false;
-        }
-        if (Array.isArray(filterDraft.accessibility) && filterDraft.accessibility.length > 0) {
-          const hasAcc = filterDraft.accessibility.every((a) =>
-            (item.accessibility || []).includes(a)
-          );
-          if (!hasAcc) return false;
-        }
-        if (Array.isArray(filterDraft.hostLanguages) && filterDraft.hostLanguages.length > 0) {
-          const langs = item.host?.languages || ['English'];
-          const speaksAny = filterDraft.hostLanguages.some((l) => langs.includes(l));
-          if (!speaksAny) return false;
         }
         return true;
       });
@@ -194,19 +163,10 @@ function AirbnbShell() {
     let count = 0;
     if (filters.propertyType !== 'Any type') count += 1;
     if ((filters.propertyKinds || []).length > 0) count += filters.propertyKinds.length;
-    if (filters.minPrice > 1500 || filters.maxPrice < 20000) count += 1;
     if (filters.minBedrooms > 0) count += 1;
     if (filters.minBeds > 0) count += 1;
     if ((filters.minBathrooms || 0) > 0) count += 1;
-    if (filters.amenities.length > 0) count += filters.amenities.length;
-    if (filters.instantBook) count += 1;
-    if (filters.selfCheckIn) count += 1;
-    if (filters.allowsPets) count += 1;
-    if (filters.freeCancellation) count += 1;
-    if (filters.guestFavouriteOnly) count += 1;
-    if (filters.isLuxeOnly) count += 1;
-    if ((filters.accessibility || []).length > 0) count += filters.accessibility.length;
-    if ((filters.hostLanguages || []).length > 0) count += filters.hostLanguages.length;
+    return count;
     return count;
   }, [filters]);
 
