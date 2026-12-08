@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getStoredToken, userApi } from '../api/client';
+import { createId } from '../utils/ids';
 import { BookingContext } from './contextObjects';
 
 function readStorage(key, fallback) {
@@ -16,6 +17,32 @@ const DEFAULT_COLLECTIONS = [
   { id: 'col-blr', name: 'Bengaluru Workcations', listingIds: ['blr-1'] },
 ];
 
+const DEFAULT_NOTIFICATIONS = [
+  {
+    id: 'ntf-seed-1',
+    type: 'price_drop',
+    title: 'Price drop on your Bengaluru shortlist',
+    body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for 12–14 Dec.',
+    read: false,
+    createdAt: '2026-12-08T09:30:00.000Z',
+    targetListingId: 'blr-1',
+  },
+  {
+    id: 'ntf-seed-2',
+    type: 'security',
+    title: 'AirCover & UPI checkout ready',
+    body: 'Pay via UPI, Card, or NetBanking and track GST invoices under Cost & budget.',
+    read: false,
+    createdAt: '2026-12-08T08:00:00.000Z',
+  },
+];
+
+const DEFAULT_BUDGET = {
+  limitInr: 45000,
+  defaultGstin: '',
+  alertThresholdPct: 85,
+};
+
 export function BookingProvider({ children }) {
   const [savedIds, setSavedIds] = useState(() => readStorage('ab_wishlist', ['blr-1', 'goa-1']));
   const [collections, setCollections] = useState(() =>
@@ -23,6 +50,10 @@ export function BookingProvider({ children }) {
   );
   const [trips, setTrips] = useState(() => readStorage('ab_trips', []));
   const [messagesByHost, setMessagesByHost] = useState(() => readStorage('ab_messages', {}));
+  const [notifications, setNotifications] = useState(() =>
+    readStorage('ab_notifications', DEFAULT_NOTIFICATIONS)
+  );
+  const [budget, setBudget] = useState(() => readStorage('ab_budget', DEFAULT_BUDGET));
 
   useEffect(() => {
     try {
@@ -30,18 +61,20 @@ export function BookingProvider({ children }) {
       localStorage.setItem('ab_wishlist_collections', JSON.stringify(collections));
       localStorage.setItem('ab_trips', JSON.stringify(trips));
       localStorage.setItem('ab_messages', JSON.stringify(messagesByHost));
+      localStorage.setItem('ab_notifications', JSON.stringify(notifications));
+      localStorage.setItem('ab_budget', JSON.stringify(budget));
     } catch {
       // Ignore quota errors
     }
-  }, [savedIds, collections, trips, messagesByHost]);
+  }, [savedIds, collections, trips, messagesByHost, notifications, budget]);
 
-  const hydrateFromServer = useCallback((wishlist, serverTrips) => {
-    if (Array.isArray(wishlist)) {
-      setSavedIds(wishlist);
-    }
-    if (Array.isArray(serverTrips)) {
-      setTrips(serverTrips);
-    }
+  const hydrateFromServer = useCallback((resources) => {
+    if (!resources) return;
+    if (Array.isArray(resources.wishlist)) setSavedIds(resources.wishlist);
+    if (Array.isArray(resources.trips)) setTrips(resources.trips);
+    if (Array.isArray(resources.notifications)) setNotifications(resources.notifications);
+    if (resources.budget && typeof resources.budget === 'object') setBudget(resources.budget);
+    if (resources.messages && typeof resources.messages === 'object') setMessagesByHost(resources.messages);
   }, []);
 
   const toggleSave = useCallback((id, onFeedback) => {
@@ -85,7 +118,7 @@ export function BookingProvider({ children }) {
 
   const createCollection = useCallback((name, initialListingId = null) => {
     const col = {
-      id: `col-${Date.now()}`,
+      id: createId('col'),
       name: name.trim(),
       listingIds: initialListingId ? [initialListingId] : [],
     };
@@ -104,25 +137,124 @@ export function BookingProvider({ children }) {
 
   const confirmTrip = useCallback((trip) => {
     setTrips((prev) => [trip, ...prev]);
+    setNotifications((prev) => [
+      {
+        id: createId('ntf'),
+        type: 'booking',
+        title: `Booking confirmed · ${trip.confirmationCode}`,
+        body: `${trip.listing.title} in ${trip.listing.city} (${trip.nights} night${
+          trip.nights > 1 ? 's' : ''
+        }) is confirmed.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetPage: 'trips',
+      },
+      ...prev,
+    ]);
+
     if (getStoredToken()) {
-      userApi.addTrip(trip).catch(() => {});
+      userApi
+        .addTrip(trip)
+        .then((res) => {
+          if (Array.isArray(res.trips)) setTrips(res.trips);
+          if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+        })
+        .catch(() => {});
     }
   }, []);
 
   const cancelTrip = useCallback((tripId) => {
+    let cancelledCode = '';
+    let cancelledTitle = '';
     setTrips((prev) =>
-      prev.map((t) => (t.id === tripId ? { ...t, status: 'cancelled' } : t))
+      prev.map((t) => {
+        if (t.id === tripId) {
+          cancelledCode = t.confirmationCode;
+          cancelledTitle = t.listing.title;
+          return { ...t, status: 'cancelled' };
+        }
+        return t;
+      })
     );
+
+    if (cancelledCode) {
+      setNotifications((prev) => [
+        {
+          id: createId('ntf'),
+          type: 'booking',
+          title: `Reservation cancelled · ${cancelledCode}`,
+          body: `Refund initiated for ${cancelledTitle}.`,
+          read: false,
+          createdAt: new Date().toISOString(),
+          targetPage: 'trips',
+        },
+        ...prev,
+      ]);
+    }
+
+    if (getStoredToken()) {
+      userApi
+        .cancelTrip(tripId)
+        .then((res) => {
+          if (Array.isArray(res.trips)) setTrips(res.trips);
+          if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const markNotificationRead = useCallback((notifId) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+    );
+    if (getStoredToken()) {
+      userApi.markNotificationRead(notifId).catch(() => {});
+    }
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    if (getStoredToken()) {
+      userApi.markAllNotificationsRead().catch(() => {});
+    }
+  }, []);
+
+  const deleteNotification = useCallback((notifId) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    if (getStoredToken()) {
+      userApi.deleteNotification(notifId).catch(() => {});
+    }
+  }, []);
+
+  const updateBudget = useCallback((patch) => {
+    setBudget((prev) => {
+      const next = { ...prev, ...patch };
+      if (getStoredToken()) {
+        userApi.saveBudget(next).catch(() => {});
+      }
+      return next;
+    });
   }, []);
 
   const sendMessageToHost = useCallback((listing, text) => {
     const threadId = `thread-${listing.id}`;
     const msg = {
-      id: `m-${Date.now()}`,
+      id: createId('m'),
       sender: 'guest',
       text: text.trim(),
       time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
     };
+
+    if (getStoredToken()) {
+      userApi
+        .sendMessage(listing, text)
+        .then((res) => {
+          if (res.messages) setMessagesByHost(res.messages);
+          if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+        })
+        .catch(() => {});
+      return;
+    }
 
     setMessagesByHost((prev) => {
       const existing = prev[threadId] || {
@@ -149,12 +281,13 @@ export function BookingProvider({ children }) {
     });
 
     window.setTimeout(() => {
+      const replyText = `Thanks for reaching out! Yes, ${listing.title} is available for your dates and includes ${
+        listing.selfCheckIn ? '24/7 self check-in' : 'a personal welcome on arrival'
+      }.`;
       const reply = {
-        id: `m-reply-${Date.now()}`,
+        id: createId('m'),
         sender: 'host',
-        text: `Thanks for reaching out! Yes, ${listing.title} is available for your dates and includes ${
-          listing.selfCheckIn ? '24/7 self check-in' : 'a personal welcome on arrival'
-        }. Let me know if you need airport transfer or local tips in ${listing.city}.`,
+        text: replyText,
         time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
       };
       setMessagesByHost((prev) => {
@@ -168,6 +301,18 @@ export function BookingProvider({ children }) {
           },
         };
       });
+      setNotifications((prev) => [
+        {
+          id: createId('ntf'),
+          type: 'message',
+          title: `New message from ${listing.host?.name || 'Host'}`,
+          body: replyText,
+          read: false,
+          createdAt: new Date().toISOString(),
+          targetThreadId: threadId,
+        },
+        ...prev,
+      ]);
     }, 650);
   }, []);
 
@@ -178,12 +323,18 @@ export function BookingProvider({ children }) {
         collections,
         trips,
         messagesByHost,
+        notifications,
+        budget,
         hydrateFromServer,
         toggleSave,
         saveToCollection,
         createCollection,
         confirmTrip,
         cancelTrip,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotification,
+        updateBudget,
         sendMessageToHost,
       }}
     >

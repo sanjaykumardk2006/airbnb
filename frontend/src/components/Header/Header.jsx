@@ -31,6 +31,7 @@ export function Header({
   wishlistCount,
   tripsCount,
   messagesCount = 0,
+  unreadNotificationsCount = 0,
   currentUser,
   onOpenAuth,
   onLogout,
@@ -39,6 +40,8 @@ export function Header({
   onOpenSaved,
   onOpenTrips,
   onOpenMessages,
+  onOpenNotifications,
+  onOpenCostManager,
   onOpenHelp,
 }) {
   const [activeField, setActiveField] = useState(null); // null | 'where' | 'checkin' | 'checkout' | 'who'
@@ -209,6 +212,33 @@ export function Header({
 
               <button
                 type="button"
+                className="ab-circle-icon-btn ab-bell-btn"
+                aria-label="Notifications"
+                onClick={onOpenNotifications}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                {unreadNotificationsCount > 0 && (
+                  <span className="ab-bell-badge tabular-nums">
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 className="ab-circle-icon-btn"
                 aria-label="Choose language and currency"
                 onClick={onOpenLanguage}
@@ -297,6 +327,29 @@ export function Header({
                     >
                       <span>Messages</span>
                       {messagesCount > 0 && <span className="ab-count-pill">{messagesCount}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenNotifications();
+                      }}
+                    >
+                      <span>Notifications</span>
+                      {unreadNotificationsCount > 0 && (
+                        <span className="ab-count-pill">{unreadNotificationsCount}</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenCostManager();
+                      }}
+                    >
+                      <span>Cost &amp; budget</span>
                     </button>
                     <div className="ab-dropdown-divider" />
                     <button

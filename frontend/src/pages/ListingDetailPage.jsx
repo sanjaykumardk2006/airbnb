@@ -15,6 +15,7 @@ import {
   StarIcon,
 } from '../components/icons/AirbnbIcons';
 import { SleepArrangements } from '../components/ListingDetail/SleepArrangements';
+import { MiniLocationMap } from '../components/Discovery/InteractiveMap';
 import { AmenitiesModal } from '../components/ListingDetail/AmenitiesModal';
 import { InlineAvailabilityCalendar } from '../components/ListingDetail/InlineAvailabilityCalendar';
 import { MeetYourHost } from '../components/ListingDetail/MeetYourHost';
@@ -407,21 +408,10 @@ export function ListingDetailPage({
                 <p className="ab-inline-cal-sub" style={{ marginTop: 0, marginBottom: 14 }}>
                   {listing.neighborhood}, {listing.city}, India
                 </p>
-                <div className="ab-detail-minimap">
-                  <svg viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">
-                    <rect width="640" height="220" fill="#EAE6DC" />
-                    <path d="M60 40 Q140 20 190 90 T130 170 Z" fill="#D5E8C8" />
-                    <path d="M440 120 Q530 90 600 160 L640 220 L400 220 Z" fill="#C7E3F4" opacity="0.7" />
-                    <g stroke="#FFFFFF" strokeWidth="5" fill="none">
-                      <path d="M0 90 L640 115" />
-                      <path d="M220 0 L260 220" />
-                      <path d="M460 0 L430 220" />
-                    </g>
-                  </svg>
-                  <div className="ab-minimap-pulse">
-                    <span>🏠</span>
-                  </div>
-                </div>
+                <MiniLocationMap
+                  coords={listing.coords}
+                  label={`${listing.neighborhood}, ${listing.city}`}
+                />
               </div>
 
               <MeetYourHost listing={listing} onMessageHost={onMessageHost} />

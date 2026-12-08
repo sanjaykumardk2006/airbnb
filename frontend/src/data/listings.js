@@ -1044,9 +1044,114 @@ function buildPhotoTour(images, isStay) {
   }));
 }
 
-export const HOMES = RAW_HOMES.map((home) => ({
+const NEIGHBORHOOD_COORDS = {
+  Indiranagar: { lat: 12.9784, lng: 77.6408 },
+  Koramangala: { lat: 12.9352, lng: 77.6245 },
+  Sadashivanagar: { lat: 13.0068, lng: 77.5813 },
+  'Lavelle Road': { lat: 12.9719, lng: 77.5963 },
+  'HSR Layout': { lat: 12.9121, lng: 77.6446 },
+  Whitefield: { lat: 12.9698, lng: 77.75 },
+  Ulsoor: { lat: 12.9817, lng: 77.6285 },
+  'Cubbon Park': { lat: 12.9763, lng: 77.5929 },
+  'VV Puram': { lat: 12.9488, lng: 77.5754 },
+  Assagao: { lat: 15.5917, lng: 73.7717 },
+  Anjuna: { lat: 15.5736, lng: 73.7407 },
+  Siolim: { lat: 15.6194, lng: 73.7689 },
+  Candolim: { lat: 15.5181, lng: 73.7626 },
+  Morjim: { lat: 15.6295, lng: 73.733 },
+  Vagator: { lat: 15.5989, lng: 73.744 },
+  Saligao: { lat: 15.5528, lng: 73.7745 },
+  Chapora: { lat: 15.6054, lng: 73.7376 },
+  Fontainhas: { lat: 15.4979, lng: 73.8295 },
+  Ashwem: { lat: 15.6505, lng: 73.7191 },
+  'Divar Island': { lat: 15.5122, lng: 73.9022 },
+  Tungarli: { lat: 18.7611, lng: 73.4136 },
+  'Pawna Lake': { lat: 18.6716, lng: 73.4959 },
+  Khandala: { lat: 18.7568, lng: 73.376 },
+  Malavli: { lat: 18.7495, lng: 73.4806 },
+  'Aamby Valley Rd': { lat: 18.6988, lng: 73.4281 },
+  'Bhushi Dam': { lat: 18.7294, lng: 73.3941 },
+  'Hauz Khas': { lat: 28.5494, lng: 77.2001 },
+  'Greater Kailash I': { lat: 28.5504, lng: 77.2345 },
+  'Jor Bagh': { lat: 28.5877, lng: 77.2141 },
+  'Safdarjung Enclave': { lat: 28.5637, lng: 77.1947 },
+  Mehrauli: { lat: 28.5245, lng: 77.1855 },
+  'Defence Colony': { lat: 28.5733, lng: 77.2328 },
+  'Old Delhi': { lat: 28.6507, lng: 77.2334 },
+  'Old Manali': { lat: 32.2574, lng: 77.175 },
+  Vashisht: { lat: 32.2654, lng: 77.1887 },
+  Naggar: { lat: 32.1119, lng: 77.1726 },
+  Hamta: { lat: 32.2485, lng: 77.2248 },
+  Simsa: { lat: 32.2194, lng: 77.1823 },
+  Burwa: { lat: 32.2903, lng: 77.1636 },
+  'Civil Lines': { lat: 26.9048, lng: 75.7873 },
+  'Bani Park': { lat: 26.9293, lng: 75.7924 },
+  'C-Scheme': { lat: 26.9059, lng: 75.8022 },
+  'Amer Road': { lat: 26.9736, lng: 75.8508 },
+  'Vaishali Nagar': { lat: 26.9114, lng: 75.7435 },
+  'Malviya Nagar': { lat: 26.8549, lng: 75.8243 },
+  Amber: { lat: 26.9855, lng: 75.8513 },
+  Nahargarh: { lat: 26.9373, lng: 75.8155 },
+  'Lal Ghat': { lat: 24.5786, lng: 73.6815 },
+  'Fateh Sagar': { lat: 24.602, lng: 73.673 },
+  Ambamata: { lat: 24.5858, lng: 73.6716 },
+  'Badi Lake': { lat: 24.6064, lng: 73.628 },
+  'Old City': { lat: 24.5764, lng: 73.6835 },
+  Shilpgram: { lat: 24.6012, lng: 73.6494 },
+  'Bandra West': { lat: 19.0596, lng: 72.8295 },
+  Colaba: { lat: 18.9067, lng: 72.8147 },
+  Juhu: { lat: 19.0988, lng: 72.8264 },
+  Versova: { lat: 19.1313, lng: 72.8144 },
+  Worli: { lat: 19.0176, lng: 72.817 },
+  Powai: { lat: 19.1176, lng: 72.906 },
+  'Fort & Kala Ghoda': { lat: 18.9281, lng: 72.8321 },
+  'White Town': { lat: 11.9338, lng: 79.8358 },
+  Auroville: { lat: 12.0069, lng: 79.8106 },
+  'Serenity Beach': { lat: 11.9693, lng: 79.8442 },
+  'Heritage Town': { lat: 11.9374, lng: 79.8266 },
+  'Eden Beach': { lat: 11.8825, lng: 79.8213 },
+  'Rue Dumas': { lat: 11.9289, lng: 79.8351 },
+  Madikeri: { lat: 12.4244, lng: 75.7382 },
+  Pollibetta: { lat: 12.2385, lng: 75.9508 },
+  'Lovedale / Ooty': { lat: 11.3849, lng: 76.7016 },
+  Virajpet: { lat: 12.1955, lng: 75.8042 },
+  Kushalnagar: { lat: 12.4601, lng: 75.9585 },
+  Coonoor: { lat: 11.353, lng: 76.7959 },
+};
+
+const CITY_FALLBACK_COORDS = {
+  Bengaluru: { lat: 12.9716, lng: 77.5946 },
+  'North Goa': { lat: 15.5736, lng: 73.76 },
+  Lonavala: { lat: 18.7557, lng: 73.4091 },
+  'South Delhi': { lat: 28.5562, lng: 77.21 },
+  'New Delhi': { lat: 28.6139, lng: 77.209 },
+  Manali: { lat: 32.2432, lng: 77.1892 },
+  Jaipur: { lat: 26.9124, lng: 75.7873 },
+  Udaipur: { lat: 24.5854, lng: 73.7125 },
+  Mumbai: { lat: 19.076, lng: 72.8777 },
+  Puducherry: { lat: 11.9416, lng: 79.8083 },
+  Coorg: { lat: 12.3375, lng: 75.8069 },
+};
+
+function resolveCoords(item, idx = 0) {
+  const base =
+    NEIGHBORHOOD_COORDS[item.neighborhood] ||
+    CITY_FALLBACK_COORDS[item.city] ||
+    { lat: 20.5937, lng: 78.9629 };
+  const jitterLat = ((idx % 5) - 2) * 0.0022;
+  const jitterLng = (((idx * 3) % 5) - 2) * 0.0026;
+  return {
+    lat: +(base.lat + jitterLat).toFixed(5),
+    lng: +(base.lng + jitterLng).toFixed(5),
+  };
+}
+
+export const HOMES = RAW_HOMES.map((home, idx) => ({
   ...home,
   pillar: 'homes',
+  coords: resolveCoords(home, idx),
+  freeCancellation: idx % 3 !== 2,
+  accessibility: idx % 2 === 0 ? ['step_free'] : ['wide_door'],
   sleepRooms: buildSleepRooms(home.bedrooms, home.beds),
   photoTour: buildPhotoTour(home.images, true),
   houseRules: {
@@ -1264,9 +1369,10 @@ const RAW_EXPERIENCES = [
   },
 ];
 
-export const EXPERIENCES = RAW_EXPERIENCES.map((exp) => ({
+export const EXPERIENCES = RAW_EXPERIENCES.map((exp, idx) => ({
   ...exp,
   pillar: 'experiences',
+  coords: resolveCoords(exp, idx),
   nights: 1,
   propertyType: 'Experience',
   placeScope: 'Experience',
@@ -1422,9 +1528,10 @@ const RAW_SERVICES = [
   },
 ];
 
-export const SERVICES = RAW_SERVICES.map((srv) => ({
+export const SERVICES = RAW_SERVICES.map((srv, idx) => ({
   ...srv,
   pillar: 'services',
+  coords: resolveCoords(srv, idx),
   nights: 1,
   propertyType: 'Service',
   placeScope: 'Service',

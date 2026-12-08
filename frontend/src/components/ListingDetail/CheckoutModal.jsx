@@ -4,12 +4,18 @@ import { createConfirmationCode, createId } from '../../utils/ids';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
 
-export function CheckoutModal({ bookingDraft, currency, onClose, onConfirmBooking }) {
+export function CheckoutModal({
+  bookingDraft,
+  currency,
+  defaultGstin = '',
+  onClose,
+  onConfirmBooking,
+}) {
   const [paySchedule, setPaySchedule] = useState('full'); // 'full' | 'part'
   const [payMethod, setPayMethod] = useState('upi'); // 'upi' | 'card' | 'netbanking'
   const [upiId, setUpiId] = useState('');
   const [cardNum, setCardNum] = useState('');
-  const [gstNumber, setGstNumber] = useState('');
+  const [gstNumber, setGstNumber] = useState(defaultGstin);
   const [bankName, setBankName] = useState('HDFC Bank');
   const [isConfirmed, setIsConfirmed] = useState(false);
 

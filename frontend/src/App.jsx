@@ -19,6 +19,7 @@ import { HomePage } from './pages/HomePage';
 import { SearchResultsPage } from './pages/SearchResultsPage';
 import { WishlistsPage } from './pages/WishlistsPage';
 import { TripsPage } from './pages/TripsPage';
+import { CostManagerPage } from './pages/CostManagerPage';
 import { ListingDetailPage } from './pages/ListingDetailPage';
 import { CheckoutModal } from './components/ListingDetail/CheckoutModal';
 import { FiltersModal } from './components/Modals/FiltersModal';
@@ -27,6 +28,7 @@ import { LanguageCurrencyModal } from './components/Modals/LanguageCurrencyModal
 import { BecomeHostModal } from './components/Modals/BecomeHostModal';
 import { WishlistCreateModal } from './components/Modals/WishlistCreateModal';
 import { MessagesModal } from './components/Modals/MessagesModal';
+import { NotificationsModal } from './components/Modals/NotificationsModal';
 import { HelpCentreModal } from './components/Modals/HelpCentreModal';
 import { Footer } from './components/Footer/Footer';
 import { MobileBottomNav } from './components/Footer/MobileBottomNav';
@@ -44,7 +46,12 @@ const DEFAULT_FILTERS = {
   amenities: [],
   instantBook: false,
   selfCheckIn: false,
+  allowsPets: false,
+  freeCancellation: false,
   guestFavouriteOnly: false,
+  isLuxeOnly: false,
+  accessibility: [],
+  hostLanguages: [],
 };
 
 function AirbnbShell() {
@@ -61,11 +68,17 @@ function AirbnbShell() {
     collections,
     trips,
     messagesByHost,
+    notifications,
+    budget,
     toggleSave,
     saveToCollection,
     createCollection,
     confirmTrip,
     cancelTrip,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
+    updateBudget,
     sendMessageToHost,
   } = useBooking();
   const { currentUser, authModalMode, openAuth, closeAuth, handleAuthSuccess, logout } = useAuth();
@@ -73,7 +86,7 @@ function AirbnbShell() {
   const isScrolled = useScrollCompact(42);
 
   const [activePillar, setActivePillar] = useState('homes'); // 'homes' | 'experiences' | 'services'
-  const [activePage, setActivePage] = useState('discovery'); // 'discovery' | 'results' | 'wishlists' | 'trips'
+  const [activePage, setActivePage] = useState('discovery'); // 'discovery' | 'results' | 'wishlists' | 'trips' | 'cost'
 
   const [searchState, setSearchState] = useState({
     where: '',
@@ -89,7 +102,7 @@ function AirbnbShell() {
   const [selectedListing, setSelectedListing] = useState(null);
   const [bookingDraft, setBookingDraft] = useState(null);
   const [wishlistTarget, setWishlistTarget] = useState(null);
-  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'help'
+  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'notifications' | 'help'
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -122,7 +135,7 @@ function AirbnbShell() {
           if (!hay.includes(query)) return false;
         }
         if (minGuests > 0 && item.guests < minGuests) return false;
-        if (searchState.guests.pets > 0 && !item.allowsPets) return false;
+        if ((searchState.guests.pets > 0 || filterDraft.allowsPets) && !item.allowsPets) return false;
         if (activeCategory !== 'all' && !(item.category || []).includes(activeCategory)) return false;
 
         if (
@@ -148,10 +161,23 @@ function AirbnbShell() {
         }
         if (filterDraft.instantBook && !item.instantBook) return false;
         if (filterDraft.selfCheckIn && !item.selfCheckIn) return false;
+        if (filterDraft.freeCancellation && !item.freeCancellation) return false;
         if (filterDraft.guestFavouriteOnly && !item.isGuestFavourite) return false;
+        if (filterDraft.isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
         if (filterDraft.amenities.length > 0) {
           const hasAll = filterDraft.amenities.every((a) => (item.amenities || []).includes(a));
           if (!hasAll) return false;
+        }
+        if (Array.isArray(filterDraft.accessibility) && filterDraft.accessibility.length > 0) {
+          const hasAcc = filterDraft.accessibility.every((a) =>
+            (item.accessibility || []).includes(a)
+          );
+          if (!hasAcc) return false;
+        }
+        if (Array.isArray(filterDraft.hostLanguages) && filterDraft.hostLanguages.length > 0) {
+          const langs = item.host?.languages || ['English'];
+          const speaksAny = filterDraft.hostLanguages.some((l) => langs.includes(l));
+          if (!speaksAny) return false;
         }
         return true;
       });
@@ -175,7 +201,12 @@ function AirbnbShell() {
     if (filters.amenities.length > 0) count += filters.amenities.length;
     if (filters.instantBook) count += 1;
     if (filters.selfCheckIn) count += 1;
+    if (filters.allowsPets) count += 1;
+    if (filters.freeCancellation) count += 1;
     if (filters.guestFavouriteOnly) count += 1;
+    if (filters.isLuxeOnly) count += 1;
+    if ((filters.accessibility || []).length > 0) count += filters.accessibility.length;
+    if ((filters.hostLanguages || []).length > 0) count += filters.hostLanguages.length;
     return count;
   }, [filters]);
 
@@ -213,11 +244,32 @@ function AirbnbShell() {
   function handleMessageHost(listing) {
     const threadId = `thread-${listing.id}`;
     if (!messagesByHost[threadId]) {
-      sendMessageToHost(listing, `Hi ${listing.host?.name || 'there'}, is this available for my upcoming dates?`);
+      sendMessageToHost(
+        listing,
+        `Hi ${listing.host?.name || 'there'}, is this available for my upcoming dates?`
+      );
     }
     setSelectedListing(null);
     setActiveThreadId(threadId);
     setActiveModal('messages');
+  }
+
+  function handleNotificationNavigate(notif) {
+    setActiveModal(null);
+    if (notif.targetListingId) {
+      const target = ALL_LISTINGS.find((x) => x.id === notif.targetListingId);
+      if (target) setSelectedListing(target);
+      return;
+    }
+    if (notif.targetThreadId) {
+      setActiveThreadId(notif.targetThreadId);
+      setActiveModal('messages');
+      return;
+    }
+    if (notif.targetPage) {
+      setActivePage(notif.targetPage);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   const isResultsRoute =
@@ -226,6 +278,7 @@ function AirbnbShell() {
 
   const searchGuestsTotal = (searchState.guests.adults || 0) + (searchState.guests.children || 0);
   const messageThreadsCount = Object.keys(messagesByHost).length;
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="ab-app">
@@ -247,6 +300,7 @@ function AirbnbShell() {
         wishlistCount={savedIds.length}
         tripsCount={trips.length}
         messagesCount={messageThreadsCount}
+        unreadNotificationsCount={unreadNotificationsCount}
         currentUser={currentUser}
         onOpenAuth={(mode = 'login') => openAuth(mode)}
         onLogout={() => {
@@ -264,6 +318,11 @@ function AirbnbShell() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenMessages={() => setActiveModal('messages')}
+        onOpenNotifications={() => setActiveModal('notifications')}
+        onOpenCostManager={() => {
+          setActivePage('cost');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onOpenHelp={() => setActiveModal('help')}
       />
 
@@ -307,6 +366,19 @@ function AirbnbShell() {
               showToast('Reservation cancelled — refund initiated');
             }}
             onBackExplore={resetToHome}
+          />
+        ) : activePage === 'cost' ? (
+          <CostManagerPage
+            trips={trips}
+            budget={budget}
+            currency={currency}
+            onUpdateBudget={updateBudget}
+            onBackExplore={resetToHome}
+            onOpenTrips={() => {
+              setActivePage('trips');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onShowToast={showToast}
           />
         ) : isResultsRoute ? (
           <SearchResultsPage
@@ -408,6 +480,7 @@ function AirbnbShell() {
         <CheckoutModal
           bookingDraft={bookingDraft}
           currency={currency}
+          defaultGstin={budget.defaultGstin}
           onClose={() => setBookingDraft(null)}
           onConfirmBooking={(newTrip) => {
             confirmTrip(newTrip);
@@ -488,6 +561,17 @@ function AirbnbShell() {
           activeThreadId={activeThreadId}
           onSelectThread={setActiveThreadId}
           onSendMessage={sendMessageToHost}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'notifications' && (
+        <NotificationsModal
+          notifications={notifications}
+          onMarkRead={markNotificationRead}
+          onMarkAllRead={markAllNotificationsRead}
+          onDelete={deleteNotification}
+          onNavigate={handleNotificationNavigate}
           onClose={() => setActiveModal(null)}
         />
       )}

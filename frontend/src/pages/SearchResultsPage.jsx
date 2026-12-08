@@ -22,14 +22,28 @@ export function SearchResultsPage({
   const [hoveredId, setHoveredId] = useState(null);
   const [mobileShowMap, setMobileShowMap] = useState(false);
   const [sortBy, setSortBy] = useState('relevance');
+  const [mapBounds, setMapBounds] = useState(null);
 
-  const sortedItems = useMemo(() => {
-    const copy = [...items];
+  const visibleItems = useMemo(() => {
+    const base = mapBounds
+      ? items.filter((item) => {
+          if (!item.coords) return true;
+          const { lat, lng } = item.coords;
+          return (
+            lat <= mapBounds.north &&
+            lat >= mapBounds.south &&
+            lng >= mapBounds.west &&
+            lng <= mapBounds.east
+          );
+        })
+      : items;
+
+    const copy = [...base];
     if (sortBy === 'price_asc') copy.sort((a, b) => a.pricePerNight - b.pricePerNight);
     else if (sortBy === 'price_desc') copy.sort((a, b) => b.pricePerNight - a.pricePerNight);
     else if (sortBy === 'rating') copy.sort((a, b) => b.rating - a.rating);
     return copy;
-  }, [items, sortBy]);
+  }, [items, sortBy, mapBounds]);
 
   const chips = [];
   if (locationLabel && locationLabel !== activeCategory) {
@@ -59,6 +73,13 @@ export function SearchResultsPage({
       onRemove: () => onPatchFilters({ guestFavouriteOnly: false }),
     });
   }
+  if (filters.isLuxeOnly) {
+    chips.push({
+      id: 'luxe',
+      label: 'Luxe',
+      onRemove: () => onPatchFilters({ isLuxeOnly: false }),
+    });
+  }
   if (filters.instantBook) {
     chips.push({
       id: 'ib',
@@ -73,6 +94,20 @@ export function SearchResultsPage({
       onRemove: () => onPatchFilters({ selfCheckIn: false }),
     });
   }
+  if (filters.freeCancellation) {
+    chips.push({
+      id: 'fc',
+      label: 'Free cancellation',
+      onRemove: () => onPatchFilters({ freeCancellation: false }),
+    });
+  }
+  if (mapBounds) {
+    chips.push({
+      id: 'bounds',
+      label: 'Map area',
+      onRemove: () => setMapBounds(null),
+    });
+  }
 
   return (
     <div className="ab-results-layout">
@@ -80,9 +115,9 @@ export function SearchResultsPage({
         <div className="ab-results-header">
           <div>
             <h1 className="ab-results-count">
-              {sortedItems.length > 0
-                ? `${sortedItems.length} ${sortedItems.length === 1 ? 'place' : 'places'} ${
-                    locationLabel ? `in ${locationLabel}` : 'across India'
+              {visibleItems.length > 0
+                ? `${visibleItems.length} ${visibleItems.length === 1 ? 'place' : 'places'} ${
+                    locationLabel ? `in ${locationLabel}` : 'within map area'
                   }`
                 : `No exact matches${locationLabel ? ` in ${locationLabel}` : ''}`}
             </h1>
@@ -120,20 +155,26 @@ export function SearchResultsPage({
           </select>
         </div>
 
-        {sortedItems.length === 0 ? (
+        {visibleItems.length === 0 ? (
           <div className="ab-empty-results">
-            <h3>Try adjusting your search or filters</h3>
+            <h3>No places in this map view or filter set</h3>
             <p>
-              Remove some filters, widen your price range, or explore top-rated stays across
-              Bengaluru, North Goa, Lonavala, and Manali.
+              Zoom out on the map, clear the map area, or adjust your filters to see more stays.
             </p>
-            <button type="button" className="ab-btn-outline" onClick={onClearAll}>
-              Reset all filters
-            </button>
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {mapBounds && (
+                <button type="button" className="ab-btn-dark" onClick={() => setMapBounds(null)}>
+                  Reset map area
+                </button>
+              )}
+              <button type="button" className="ab-btn-outline" onClick={onClearAll}>
+                Reset all filters
+              </button>
+            </div>
           </div>
         ) : (
           <div className="ab-results-grid">
-            {sortedItems.map((item) => (
+            {visibleItems.map((item) => (
               <ListingCard
                 key={item.id}
                 item={item}
@@ -152,7 +193,8 @@ export function SearchResultsPage({
 
       <div className={`ab-results-map-col ${mobileShowMap ? 'is-visible-mobile' : ''}`}>
         <InteractiveMap
-          items={sortedItems}
+          items={visibleItems}
+          allPoolItems={items}
           currency={currency}
           hoveredId={hoveredId}
           onHoverId={setHoveredId}
@@ -160,6 +202,9 @@ export function SearchResultsPage({
           onToggleSave={onToggleSave}
           onSelectListing={onSelectListing}
           locationLabel={locationLabel}
+          onBoundsFilter={(b) => setMapBounds(b)}
+          boundsActive={Boolean(mapBounds)}
+          onClearBounds={() => setMapBounds(null)}
         />
       </div>
 

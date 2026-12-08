@@ -12,7 +12,6 @@ export function normalizePhone(phone) {
   if (!phone || typeof phone !== 'string') return '';
   const digits = phone.replace(/[^\d]/g, '');
   if (!digits) return '';
-  // Normalize 10-digit Indian numbers to +91XXXXXXXXXX
   if (digits.length === 10) return `+91${digits}`;
   if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
   return `+${digits}`;
@@ -22,6 +21,35 @@ export function sanitizeUser(user) {
   if (!user) return null;
   const { passwordHash: _removed, ...safe } = user;
   return safe;
+}
+
+const DEFAULT_BUDGET = {
+  limitInr: 45000,
+  defaultGstin: '',
+  alertThresholdPct: 85,
+};
+
+function buildInitialNotifications(name) {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+      type: 'price_drop',
+      title: 'Price drop on your Bengaluru shortlist',
+      body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for 12–14 Dec.',
+      read: false,
+      createdAt: now,
+      targetListingId: 'blr-1',
+    },
+    {
+      id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+      type: 'security',
+      title: `Welcome to Airbnb India, ${name}`,
+      body: 'AirCover 24×7 protection and UPI / NetBanking checkout are active on your account.',
+      read: false,
+      createdAt: now,
+    },
+  ];
 }
 
 export class JsonDatabase {
@@ -56,6 +84,15 @@ export class JsonDatabase {
         trips: {
           usr_demo_india: [],
         },
+        notifications: {
+          usr_demo_india: buildInitialNotifications('Aarav'),
+        },
+        budgets: {
+          usr_demo_india: { ...DEFAULT_BUDGET },
+        },
+        messages: {
+          usr_demo_india: {},
+        },
       };
       await fs.writeFile(this.filePath, JSON.stringify(seed, null, 2), 'utf8');
     }
@@ -65,7 +102,13 @@ export class JsonDatabase {
   async read() {
     await this.ensureInitialized();
     const raw = await fs.readFile(this.filePath, 'utf8');
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    parsed.wishlists ||= {};
+    parsed.trips ||= {};
+    parsed.notifications ||= {};
+    parsed.budgets ||= {};
+    parsed.messages ||= {};
+    return parsed;
   }
 
   mutate(fn) {
@@ -129,6 +172,9 @@ export class JsonDatabase {
       data.users.push(user);
       data.wishlists[user.id] = [];
       data.trips[user.id] = [];
+      data.notifications[user.id] = buildInitialNotifications(user.name.split(' ')[0]);
+      data.budgets[user.id] = { ...DEFAULT_BUDGET };
+      data.messages[user.id] = {};
       return sanitizeUser(user);
     });
   }
@@ -138,6 +184,9 @@ export class JsonDatabase {
     return {
       wishlist: data.wishlists[userId] || [],
       trips: data.trips[userId] || [],
+      notifications: data.notifications[userId] || [],
+      budget: data.budgets[userId] || { ...DEFAULT_BUDGET },
+      messages: data.messages[userId] || {},
     };
   }
 
@@ -154,8 +203,180 @@ export class JsonDatabase {
       if (!Array.isArray(data.trips[userId])) {
         data.trips[userId] = [];
       }
-      data.trips[userId].unshift(trip);
-      return data.trips[userId];
+      const created = {
+        ...trip,
+        status: trip.status || 'confirmed',
+        userId,
+        createdAt: new Date().toISOString(),
+      };
+      data.trips[userId].unshift(created);
+
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'booking',
+        title: `Booking confirmed · ${created.confirmationCode}`,
+        body: `${created.listing.title} in ${created.listing.city} (${created.nights} night${
+          created.nights > 1 ? 's' : ''
+        }) is confirmed.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetPage: 'trips',
+      });
+
+      return {
+        trips: data.trips[userId],
+        notifications: data.notifications[userId],
+      };
+    });
+  }
+
+  async cancelTrip(userId, tripId) {
+    return this.mutate((data) => {
+      const list = data.trips[userId] || [];
+      let target = null;
+      data.trips[userId] = list.map((t) => {
+        if (t.id === tripId) {
+          target = { ...t, status: 'cancelled', cancelledAt: new Date().toISOString() };
+          return target;
+        }
+        return t;
+      });
+      if (!target) {
+        const err = new Error('Reservation not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'booking',
+        title: `Reservation cancelled · ${target.confirmationCode}`,
+        body: `Full refund for ${target.listing.title} has been initiated to your original payment method.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetPage: 'trips',
+      });
+
+      return {
+        trips: data.trips[userId],
+        notifications: data.notifications[userId],
+      };
+    });
+  }
+
+  async markNotificationRead(userId, notifId) {
+    return this.mutate((data) => {
+      const list = data.notifications[userId] || [];
+      data.notifications[userId] = list.map((n) =>
+        n.id === notifId ? { ...n, read: true } : n
+      );
+      return data.notifications[userId];
+    });
+  }
+
+  async markAllNotificationsRead(userId) {
+    return this.mutate((data) => {
+      const list = data.notifications[userId] || [];
+      data.notifications[userId] = list.map((n) => ({ ...n, read: true }));
+      return data.notifications[userId];
+    });
+  }
+
+  async deleteNotification(userId, notifId) {
+    return this.mutate((data) => {
+      const list = data.notifications[userId] || [];
+      data.notifications[userId] = list.filter((n) => n.id !== notifId);
+      return data.notifications[userId];
+    });
+  }
+
+  async setBudget(userId, patch) {
+    return this.mutate((data) => {
+      const current = data.budgets[userId] || { ...DEFAULT_BUDGET };
+      const limitInr = Number(patch.limitInr);
+      const alertThresholdPct = Number(patch.alertThresholdPct);
+      const next = {
+        limitInr: Number.isFinite(limitInr) && limitInr >= 1000 ? Math.round(limitInr) : current.limitInr,
+        defaultGstin:
+          typeof patch.defaultGstin === 'string'
+            ? patch.defaultGstin.trim().toUpperCase().slice(0, 15)
+            : current.defaultGstin,
+        alertThresholdPct:
+          Number.isFinite(alertThresholdPct) && alertThresholdPct >= 50 && alertThresholdPct <= 100
+            ? Math.round(alertThresholdPct)
+            : current.alertThresholdPct,
+      };
+      data.budgets[userId] = next;
+      return next;
+    });
+  }
+
+  async addMessage(userId, listing, text) {
+    return this.mutate((data) => {
+      if (!data.messages[userId] || typeof data.messages[userId] !== 'object') {
+        data.messages[userId] = {};
+      }
+      const threadId = `thread-${listing.id}`;
+      const existing = data.messages[userId][threadId] || {
+        threadId,
+        listing,
+        hostName: listing.host?.name || 'Host',
+        hostAvatar: listing.host?.avatar || '',
+        messages: [
+          {
+            id: 'm-welcome',
+            sender: 'host',
+            text: `Hi! Thanks for checking out ${listing.title}. Happy to help with dates or local tips.`,
+            time: '10:15 am',
+          },
+        ],
+      };
+
+      const nowTime = new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const guestMsg = {
+        id: `m-${crypto.randomUUID().slice(0, 8)}`,
+        sender: 'guest',
+        text: text.trim(),
+        time: nowTime,
+      };
+      const hostReply = {
+        id: `m-${crypto.randomUUID().slice(0, 8)}`,
+        sender: 'host',
+        text: `Thanks for messaging! ${listing.title} is ready for your upcoming dates in ${listing.city}. Let me know your arrival time.`,
+        time: nowTime,
+      };
+
+      data.messages[userId][threadId] = {
+        ...existing,
+        messages: [...existing.messages, guestMsg, hostReply],
+      };
+
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'message',
+        title: `New message from ${existing.hostName}`,
+        body: hostReply.text,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetThreadId: threadId,
+      });
+
+      return {
+        messages: data.messages[userId],
+        notifications: data.notifications[userId],
+      };
     });
   }
 }

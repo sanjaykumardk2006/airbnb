@@ -1,10 +1,101 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatMoney } from '../../utils/currency';
 import { SmartImage } from '../common/SmartImage';
 import { CloseIcon, HeartIcon, MinusIcon, PlusIcon, StarIcon } from '../icons/AirbnbIcons';
 
+const TILE_SIZE = 256;
+const MIN_ZOOM = 4;
+const MAX_ZOOM = 15;
+
+function lonToWorldX(lon, zoom) {
+  return ((lon + 180) / 360) * TILE_SIZE * 2 ** zoom;
+}
+
+function latToWorldY(lat, zoom) {
+  const clamped = Math.max(-85, Math.min(85, lat));
+  const rad = (clamped * Math.PI) / 180;
+  const n = Math.log(Math.tan(Math.PI / 4 + rad / 2));
+  return ((1 - n / Math.PI) / 2) * TILE_SIZE * 2 ** zoom;
+}
+
+function worldXToLon(x, zoom) {
+  return (x / (TILE_SIZE * 2 ** zoom)) * 360 - 180;
+}
+
+function worldYToLat(y, zoom) {
+  const n = Math.PI - (2 * Math.PI * y) / (TILE_SIZE * 2 ** zoom);
+  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+function computeInitialViewport(items) {
+  const valid = items.filter((i) => i.coords && Number.isFinite(i.coords.lat));
+  if (valid.length === 0) {
+    return { lat: 21.1458, lng: 78.0882, zoom: 5 };
+  }
+  if (valid.length === 1) {
+    return { lat: valid[0].coords.lat, lng: valid[0].coords.lng, zoom: 13 };
+  }
+
+  let minLat = 90;
+  let maxLat = -90;
+  let minLng = 180;
+  let maxLng = -180;
+
+  for (const item of valid) {
+    minLat = Math.min(minLat, item.coords.lat);
+    maxLat = Math.max(maxLat, item.coords.lat);
+    minLng = Math.min(minLng, item.coords.lng);
+    maxLng = Math.max(maxLng, item.coords.lng);
+  }
+
+  const lat = (minLat + maxLat) / 2;
+  const lng = (minLng + maxLng) / 2;
+  const span = Math.max(maxLat - minLat, maxLng - minLng);
+
+  let zoom;
+  if (span > 12) zoom = 5;
+  else if (span > 5) zoom = 6;
+  else if (span > 2) zoom = 8;
+  else if (span > 0.6) zoom = 10;
+  else if (span > 0.2) zoom = 11;
+  else if (span > 0.08) zoom = 12;
+  else zoom = 13;
+
+  return { lat, lng, zoom };
+}
+
+function MapTile({ tx, ty, zoom, left, top }) {
+  const [srcIdx, setSrcIdx] = useState(0);
+  const sub = ['a', 'b', 'c'][Math.abs(tx + ty) % 3];
+  const urls = [
+    `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${tx}/${ty}.png`,
+    `https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`,
+  ];
+
+  if (srcIdx >= urls.length) return null;
+
+  return (
+    <img
+      src={urls[srcIdx]}
+      alt=""
+      draggable={false}
+      onError={() => setSrcIdx((i) => i + 1)}
+      style={{
+        position: 'absolute',
+        left,
+        top,
+        width: TILE_SIZE,
+        height: TILE_SIZE,
+        userSelect: 'none',
+        pointerEvents: 'none',
+      }}
+    />
+  );
+}
+
 export function InteractiveMap({
   items,
+  allPoolItems,
   currency,
   hoveredId,
   onHoverId,
@@ -12,106 +103,263 @@ export function InteractiveMap({
   onToggleSave,
   onSelectListing,
   locationLabel,
+  onBoundsFilter,
+  boundsActive,
+  onClearBounds,
 }) {
-  const [zoom, setZoom] = useState(1);
+  const boxRef = useRef(null);
+  const [size, setSize] = useState({ width: 640, height: 640 });
+  const poolItems = allPoolItems || items;
+  const poolKey = `${locationLabel || 'all'}-${poolItems.length}`;
+  const initialVp = useMemo(() => computeInitialViewport(poolItems), [poolItems]);
+
+  const [overrideVp, setOverrideVp] = useState(null);
   const [pinnedId, setPinnedId] = useState(null);
   const [searchAsMove, setSearchAsMove] = useState(true);
+  const [pendingBounds, setPendingBounds] = useState(null);
+  const dragRef = useRef(null);
 
-  const pinnedItem = items.find((x) => x.id === pinnedId) || null;
+  const viewport = overrideVp && overrideVp.key === poolKey ? overrideVp.vp : initialVp;
+
+  const updateViewport = useCallback(
+    (updater) => {
+      setOverrideVp((prev) => {
+        const current = prev && prev.key === poolKey ? prev.vp : initialVp;
+        const nextVp = typeof updater === 'function' ? updater(current) : updater;
+        return { key: poolKey, vp: nextVp };
+      });
+    },
+    [poolKey, initialVp]
+  );
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return undefined;
+    const sync = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize({ width: rect.width, height: rect.height });
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const calcBounds = useCallback(
+    (vp) => {
+      const cx = lonToWorldX(vp.lng, vp.zoom);
+      const cy = latToWorldY(vp.lat, vp.zoom);
+      const halfW = size.width / 2;
+      const halfH = size.height / 2;
+      return {
+        west: worldXToLon(cx - halfW, vp.zoom),
+        east: worldXToLon(cx + halfW, vp.zoom),
+        north: worldYToLat(cy - halfH, vp.zoom),
+        south: worldYToLat(cy + halfH, vp.zoom),
+      };
+    },
+    [size.width, size.height]
+  );
+
+  const commitViewportChange = useCallback(
+    (nextVp) => {
+      const b = calcBounds(nextVp);
+      if (searchAsMove && onBoundsFilter) {
+        onBoundsFilter(b);
+        setPendingBounds(null);
+      } else {
+        setPendingBounds(b);
+      }
+    },
+    [calcBounds, searchAsMove, onBoundsFilter]
+  );
+
+  function handlePointerDown(e) {
+    if (e.target.closest('button, label, .ab-map-preview-card')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startCx: lonToWorldX(viewport.lng, viewport.zoom),
+      startCy: latToWorldY(viewport.lat, viewport.zoom),
+      moved: false,
+    };
+  }
+
+  function handlePointerMove(e) {
+    if (!dragRef.current) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      dragRef.current.moved = true;
+    }
+    const nextLng = worldXToLon(dragRef.current.startCx - dx, viewport.zoom);
+    const nextLat = Math.max(-80, Math.min(80, worldYToLat(dragRef.current.startCy - dy, viewport.zoom)));
+    updateViewport((prev) => ({ ...prev, lat: nextLat, lng: nextLng }));
+  }
+
+  function handlePointerUp() {
+    if (!dragRef.current) return;
+    const wasDragged = dragRef.current.moved;
+    dragRef.current = null;
+    if (wasDragged) {
+      commitViewportChange(viewport);
+    } else {
+      setPinnedId(null);
+    }
+  }
+
+  function stepZoom(delta) {
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewport.zoom + delta));
+    if (nextZoom === viewport.zoom) return;
+    const nextVp = { ...viewport, zoom: nextZoom };
+    updateViewport(nextVp);
+    commitViewportChange(nextVp);
+  }
+
+  // Compute visible map tiles
+  const cx = lonToWorldX(viewport.lng, viewport.zoom);
+  const cy = latToWorldY(viewport.lat, viewport.zoom);
+  const topLeftX = cx - size.width / 2;
+  const topLeftY = cy - size.height / 2;
+
+  const minTileX = Math.floor(topLeftX / TILE_SIZE);
+  const maxTileX = Math.floor((topLeftX + size.width) / TILE_SIZE);
+  const minTileY = Math.floor(topLeftY / TILE_SIZE);
+  const maxTileY = Math.floor((topLeftY + size.height) / TILE_SIZE);
+  const tileCount = 2 ** viewport.zoom;
+
+  const tiles = [];
+  for (let ty = minTileY; ty <= maxTileY; ty += 1) {
+    if (ty < 0 || ty >= tileCount) continue;
+    for (let tx = minTileX; tx <= maxTileX; tx += 1) {
+      const wrappedTx = ((tx % tileCount) + tileCount) % tileCount;
+      tiles.push({
+        key: `${viewport.zoom}-${tx}-${ty}`,
+        tx: wrappedTx,
+        ty,
+        left: tx * TILE_SIZE - topLeftX,
+        top: ty * TILE_SIZE - topLeftY,
+      });
+    }
+  }
+
+  const markerItems = allPoolItems || items;
+  const pinnedItem = markerItems.find((x) => x.id === pinnedId) || null;
 
   return (
-    <div className="ab-map-box" aria-label={`Map of ${locationLabel || 'India'}`}>
-      <div
-        className="ab-map-canvas"
-        style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-        onClick={() => setPinnedId(null)}
-      >
-        <svg className="ab-map-svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
-          <rect width="800" height="720" fill="#EAE6DC" />
-          <path d="M90 120 Q160 80 230 140 T260 270 Q150 280 90 190 Z" fill="#D5E8C8" />
-          <path d="M510 420 Q620 390 690 480 T650 610 Q520 580 510 420 Z" fill="#D5E8C8" />
-          <path
-            d="M0 540 C160 520 260 440 420 470 C580 500 680 420 800 450 L800 720 L0 720 Z"
-            fill="#C7E3F4"
-            opacity="0.72"
-          />
-          <g stroke="#FFFFFF" strokeWidth="6" fill="none" strokeLinecap="round">
-            <path d="M0 180 L800 220" />
-            <path d="M180 0 L240 720" />
-            <path d="M520 0 L470 720" />
-            <path d="M0 370 Q400 320 800 360" />
-          </g>
-          <g stroke="#F7F5F0" strokeWidth="2.5" fill="none">
-            <path d="M60 80 L740 80" />
-            <path d="M80 280 L760 280" />
-            <path d="M350 0 L360 720" />
-            <path d="M650 0 L630 720" />
-          </g>
-        </svg>
-
-        <div className="ab-map-region-label" style={{ left: '18%', top: '20%' }}>
-          {locationLabel || 'India'} North
-        </div>
-        <div className="ab-map-region-label" style={{ left: '58%', top: '52%' }}>
-          Central District
-        </div>
-
-        {items.map((item, index) => {
-          const isHovered = hoveredId === item.id;
-          const isPinned = pinnedId === item.id;
-          const pos = item.mapPos || {
-            x: 18 + ((index * 19) % 64),
-            y: 16 + ((index * 23) % 64),
-          };
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`ab-map-pin tabular-nums ${isHovered ? 'is-hovered' : ''} ${
-                isPinned ? 'is-pinned' : ''
-              }`}
-              style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-              onMouseEnter={() => onHoverId(item.id)}
-              onMouseLeave={() => onHoverId(null)}
-              onClick={(e) => {
-                e.stopPropagation();
-                setPinnedId(item.id === pinnedId ? null : item.id);
-              }}
-            >
-              {formatMoney(item.pricePerNight, currency)}
-            </button>
-          );
-        })}
+    <div
+      ref={boxRef}
+      className="ab-map-box"
+      aria-label={`Map of ${locationLabel || 'India'}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onWheel={(e) => {
+        if (Math.abs(e.deltaY) > 20) {
+          stepZoom(e.deltaY < 0 ? 1 : -1);
+        }
+      }}
+    >
+      {/* Live Web-Mercator Carto/OSM Tiles */}
+      <div className="ab-map-tiles-layer">
+        {tiles.map((t) => (
+          <MapTile key={t.key} tx={t.tx} ty={t.ty} zoom={viewport.zoom} left={t.left} top={t.top} />
+        ))}
       </div>
 
-      {/* Top official "Search as I move the map" toggle */}
-      <label className="ab-map-top-pill ab-map-move-toggle">
-        <input
-          type="checkbox"
-          checked={searchAsMove}
-          onChange={(e) => setSearchAsMove(e.target.checked)}
-        />
-        <span>Search as I move the map</span>
-      </label>
+      {/* Price Marker Pins positioned via real lat/lng */}
+      {markerItems.map((item) => {
+        if (!item.coords) return null;
+        const px = lonToWorldX(item.coords.lng, viewport.zoom) - topLeftX;
+        const py = latToWorldY(item.coords.lat, viewport.zoom) - topLeftY;
+        if (px < -40 || px > size.width + 40 || py < -30 || py > size.height + 30) {
+          return null;
+        }
+        const isHovered = hoveredId === item.id;
+        const isPinned = pinnedId === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={`ab-map-pin tabular-nums ${isHovered ? 'is-hovered' : ''} ${
+              isPinned ? 'is-pinned' : ''
+            }`}
+            style={{ left: `${px}px`, top: `${py}px` }}
+            onMouseEnter={() => onHoverId(item.id)}
+            onMouseLeave={() => onHoverId(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPinnedId(item.id === pinnedId ? null : item.id);
+            }}
+          >
+            {formatMoney(item.pricePerNight, currency)}
+          </button>
+        );
+      })}
 
+      {/* Top Controls: Search as I move OR Redo search */}
+      <div className="ab-map-top-bar">
+        {pendingBounds && !searchAsMove ? (
+          <button
+            type="button"
+            className="ab-map-top-pill ab-map-redo-btn"
+            onClick={() => {
+              if (onBoundsFilter) onBoundsFilter(pendingBounds);
+              setPendingBounds(null);
+            }}
+          >
+            Search this area
+          </button>
+        ) : (
+          <label className="ab-map-top-pill ab-map-move-toggle">
+            <input
+              type="checkbox"
+              checked={searchAsMove}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setSearchAsMove(checked);
+                if (checked && onBoundsFilter) {
+                  onBoundsFilter(calcBounds(viewport));
+                }
+              }}
+            />
+            <span>Search as I move the map</span>
+          </label>
+        )}
+
+        {boundsActive && (
+          <button
+            type="button"
+            className="ab-map-top-pill"
+            onClick={() => {
+              if (onClearBounds) onClearBounds();
+              setOverrideVp(null);
+              setPendingBounds(null);
+            }}
+          >
+            Reset map area
+          </button>
+        )}
+      </div>
+
+      {/* Zoom Controls */}
       <div className="ab-map-zoom-controls">
-        <button
-          type="button"
-          aria-label="Zoom in map"
-          onClick={() => setZoom((z) => Math.min(1.45, +(z + 0.15).toFixed(2)))}
-        >
+        <button type="button" aria-label="Zoom in map" onClick={() => stepZoom(1)}>
           <PlusIcon size={15} />
         </button>
         <div className="ab-map-zoom-divider" />
-        <button
-          type="button"
-          aria-label="Zoom out map"
-          onClick={() => setZoom((z) => Math.max(0.9, +(z - 0.15).toFixed(2)))}
-        >
+        <button type="button" aria-label="Zoom out map" onClick={() => stepZoom(-1)}>
           <MinusIcon size={15} />
         </button>
       </div>
 
+      {/* Map Attribution */}
+      <div className="ab-map-attribution">© OpenStreetMap · CARTO</div>
+
+      {/* Floating Preview Card */}
       {pinnedItem && (
         <div className="ab-map-preview-card" onClick={() => onSelectListing(pinnedItem)}>
           <div className="ab-map-preview-media">
@@ -159,6 +407,62 @@ export function InteractiveMap({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+export function MiniLocationMap({ coords, label }) {
+  const [zoom, setZoom] = useState(14);
+  const lat = coords?.lat || 12.9784;
+  const lng = coords?.lng || 77.6408;
+
+  const width = 640;
+  const height = 240;
+  const cx = lonToWorldX(lng, zoom);
+  const cy = latToWorldY(lat, zoom);
+  const topLeftX = cx - width / 2;
+  const topLeftY = cy - height / 2;
+
+  const minTileX = Math.floor(topLeftX / TILE_SIZE);
+  const maxTileX = Math.floor((topLeftX + width) / TILE_SIZE);
+  const minTileY = Math.floor(topLeftY / TILE_SIZE);
+  const maxTileY = Math.floor((topLeftY + height) / TILE_SIZE);
+  const tileCount = 2 ** zoom;
+
+  const tiles = [];
+  for (let ty = minTileY; ty <= maxTileY; ty += 1) {
+    if (ty < 0 || ty >= tileCount) continue;
+    for (let tx = minTileX; tx <= maxTileX; tx += 1) {
+      const wrappedTx = ((tx % tileCount) + tileCount) % tileCount;
+      tiles.push({
+        key: `mini-${zoom}-${tx}-${ty}`,
+        tx: wrappedTx,
+        ty,
+        left: tx * TILE_SIZE - topLeftX,
+        top: ty * TILE_SIZE - topLeftY,
+      });
+    }
+  }
+
+  return (
+    <div className="ab-detail-minimap" aria-label={`Map showing ${label}`}>
+      <div className="ab-map-tiles-layer">
+        {tiles.map((t) => (
+          <MapTile key={t.key} tx={t.tx} ty={t.ty} zoom={zoom} left={t.left} top={t.top} />
+        ))}
+      </div>
+      <div className="ab-minimap-pulse" title={label}>
+        <span>🏠</span>
+      </div>
+      <div className="ab-map-zoom-controls" style={{ top: 12, right: 12 }}>
+        <button type="button" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, z + 1))}>
+          <PlusIcon size={14} />
+        </button>
+        <div className="ab-map-zoom-divider" />
+        <button type="button" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(11, z - 1))}>
+          <MinusIcon size={14} />
+        </button>
+      </div>
     </div>
   );
 }

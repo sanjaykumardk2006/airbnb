@@ -79,4 +79,36 @@ export const userApi = {
       body: JSON.stringify(trip),
     });
   },
+  cancelTrip(tripId) {
+    return request(`/api/user/trips/${encodeURIComponent(tripId)}/cancel`, {
+      method: 'PATCH',
+    });
+  },
+  markNotificationRead(notifId) {
+    return request(`/api/user/notifications/${encodeURIComponent(notifId)}/read`, {
+      method: 'PATCH',
+    });
+  },
+  markAllNotificationsRead() {
+    return request('/api/user/notifications/read-all', {
+      method: 'POST',
+    });
+  },
+  deleteNotification(notifId) {
+    return request(`/api/user/notifications/${encodeURIComponent(notifId)}`, {
+      method: 'DELETE',
+    });
+  },
+  saveBudget(budget) {
+    return request('/api/user/budget', {
+      method: 'PUT',
+      body: JSON.stringify(budget),
+    });
+  },
+  sendMessage(listing, text) {
+    return request('/api/user/messages', {
+      method: 'POST',
+      body: JSON.stringify({ listing, text }),
+    });
+  },
 };

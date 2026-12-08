@@ -38,8 +38,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     return sendJson(res, 201, {
       token,
       user,
-      wishlist: resources.wishlist,
-      trips: resources.trips,
+      ...resources,
     });
   }
 
@@ -69,8 +68,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     return sendJson(res, 200, {
       token,
       user,
-      wishlist: resources.wishlist,
-      trips: resources.trips,
+      ...resources,
     });
   }
 
@@ -80,8 +78,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     const resources = await db.getUserResources(userRecord.id);
     return sendJson(res, 200, {
       user: sanitizeUser(userRecord),
-      wishlist: resources.wishlist,
-      trips: resources.trips,
+      ...resources,
     });
   }
 

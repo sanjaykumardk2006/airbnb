@@ -1,17 +1,31 @@
 import { useState } from 'react';
 import { formatMoney } from '../../utils/currency';
-import { CloseIcon } from '../icons/AirbnbIcons';
+import { CloseIcon, LaurelIcon } from '../icons/AirbnbIcons';
 
-const AMENITY_OPTIONS = [
+const RECOMMENDED_TILES = [
+  { id: 'freeCancellation', kind: 'flag', label: 'Free cancellation', icon: '🗓️' },
+  { id: 'ac', kind: 'amenity', label: 'Air conditioning', icon: '❄️' },
+  { id: 'instantBook', kind: 'flag', label: 'Instant Book', icon: '⚡' },
+  { id: 'pool', kind: 'amenity', label: 'Pool', icon: '🏊' },
+  { id: 'selfCheckIn', kind: 'flag', label: 'Self check-in', icon: '🔑' },
+];
+
+const AMENITY_ESSENTIALS = [
   { id: 'wifi', label: 'Wi-Fi' },
-  { id: 'pool', label: 'Pool' },
-  { id: 'ac', label: 'Air conditioning' },
   { id: 'kitchen', label: 'Kitchen' },
-  { id: 'parking', label: 'Free parking' },
+  { id: 'washer', label: 'Washing machine' },
+  { id: 'ac', label: 'Air conditioning' },
   { id: 'workspace', label: 'Dedicated workspace' },
   { id: 'tv', label: 'TV' },
-  { id: 'washer', label: 'Washing machine' },
-  { id: 'pets', label: 'Pets allowed' },
+];
+
+const AMENITY_FEATURES = [
+  { id: 'pool', label: 'Pool' },
+  { id: 'parking', label: 'Free parking' },
+  { id: 'hairdryer', label: 'Hair dryer' },
+  { id: 'iron', label: 'Iron' },
+  { id: 'smoke_alarm', label: 'Smoke alarm' },
+  { id: 'first_aid', label: 'First aid kit' },
 ];
 
 const PROPERTY_TYPE_TILES = [
@@ -21,31 +35,33 @@ const PROPERTY_TYPE_TILES = [
   { id: 'Hotel', label: 'Hotel', icon: '🏨' },
 ];
 
+const HOST_LANGUAGES = ['English', 'Hindi', 'Kannada', 'Marathi', 'French'];
+const ACCESSIBILITY_OPTIONS = [
+  { id: 'step_free', label: 'Step-free guest entrance' },
+  { id: 'wide_door', label: 'Wide doorway (32+ inches)' },
+];
+
 const HISTOGRAM_BUCKETS = [12, 24, 38, 56, 72, 84, 78, 66, 52, 44, 34, 26, 20, 14, 10, 8];
 
 export function FiltersModal({ filters, currency, totalMatchesCount, onApply, onClose, onPreviewCount }) {
   const [draft, setDraft] = useState(filters);
+  const [showMoreAmenities, setShowMoreAmenities] = useState(false);
 
   function updateDraft(patch) {
     setDraft((prev) => ({ ...prev, ...patch }));
   }
 
-  function toggleAmenity(id) {
-    const exists = draft.amenities.includes(id);
+  function toggleList(key, val) {
+    const list = draft[key] || [];
+    const exists = list.includes(val);
     updateDraft({
-      amenities: exists ? draft.amenities.filter((x) => x !== id) : [...draft.amenities, id],
-    });
-  }
-
-  function togglePropertyKind(kind) {
-    const list = draft.propertyKinds || [];
-    const exists = list.includes(kind);
-    updateDraft({
-      propertyKinds: exists ? list.filter((x) => x !== kind) : [...list, kind],
+      [key]: exists ? list.filter((x) => x !== val) : [...list, val],
     });
   }
 
   const previewCount = onPreviewCount ? onPreviewCount(draft) : totalMatchesCount;
+  const minPct = ((draft.minPrice - 1500) / (20000 - 1500)) * 100;
+  const maxPct = ((draft.maxPrice - 1500) / (20000 - 1500)) * 100;
 
   return (
     <div className="ab-modal-backdrop" role="dialog" aria-modal="true" aria-label="Filters">
@@ -59,9 +75,39 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
         </div>
 
         <div className="ab-modal-scroll">
+          {/* Recommended for you */}
+          <div className="ab-filter-section">
+            <h3>Recommended for you</h3>
+            <div className="ab-rec-grid">
+              {RECOMMENDED_TILES.map((tile) => {
+                const active =
+                  tile.kind === 'amenity'
+                    ? (draft.amenities || []).includes(tile.id)
+                    : Boolean(draft[tile.id]);
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    className={`ab-rec-tile ${active ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      if (tile.kind === 'amenity') toggleList('amenities', tile.id);
+                      else updateDraft({ [tile.id]: !draft[tile.id] });
+                    }}
+                  >
+                    <span className="ab-rec-icon" aria-hidden="true">
+                      {tile.icon}
+                    </span>
+                    <span>{tile.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Type of place */}
           <div className="ab-filter-section">
             <h3>Type of place</h3>
+            <p className="ab-filter-sub">Search rooms, entire homes or any type of place</p>
             <div className="ab-type-segmented">
               {['Any type', 'Room', 'Entire home'].map((t) => (
                 <button
@@ -76,7 +122,7 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             </div>
           </div>
 
-          {/* Price range + Histogram */}
+          {/* Price range + Histogram + Dual Track */}
           <div className="ab-filter-section">
             <h3>Price range</h3>
             <p className="ab-filter-sub">Nightly prices before fees and taxes</p>
@@ -95,7 +141,39 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
               })}
             </div>
 
-            <div className="ab-price-inputs tabular-nums">
+            <div className="ab-dual-slider-wrap">
+              <div className="ab-dual-track" />
+              <div
+                className="ab-dual-track-fill"
+                style={{ left: `${minPct}%`, width: `${Math.max(0, maxPct - minPct)}%` }}
+              />
+              <input
+                type="range"
+                aria-label="Minimum nightly price"
+                min={1500}
+                max={20000}
+                step={500}
+                value={draft.minPrice}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  updateDraft({ minPrice: Math.min(val, draft.maxPrice - 1000) });
+                }}
+              />
+              <input
+                type="range"
+                aria-label="Maximum nightly price"
+                min={1500}
+                max={20000}
+                step={500}
+                value={draft.maxPrice}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  updateDraft({ maxPrice: Math.max(val, draft.minPrice + 1000) });
+                }}
+              />
+            </div>
+
+            <div className="ab-price-inputs tabular-nums" style={{ marginTop: 18 }}>
               <div className="ab-price-box">
                 <span>Minimum</span>
                 <strong>{formatMoney(draft.minPrice, currency)}</strong>
@@ -106,40 +184,9 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
                 <strong>{formatMoney(draft.maxPrice, currency)}</strong>
               </div>
             </div>
-
-            <div className="ab-range-sliders">
-              <label>
-                <span>Min: {formatMoney(draft.minPrice, currency)}</span>
-                <input
-                  type="range"
-                  min={1500}
-                  max={14000}
-                  step={500}
-                  value={draft.minPrice}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    updateDraft({ minPrice: Math.min(val, draft.maxPrice - 1000) });
-                  }}
-                />
-              </label>
-              <label>
-                <span>Max: {formatMoney(draft.maxPrice, currency)}</span>
-                <input
-                  type="range"
-                  min={3000}
-                  max={20000}
-                  step={500}
-                  value={draft.maxPrice}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    updateDraft({ maxPrice: Math.max(val, draft.minPrice + 1000) });
-                  }}
-                />
-              </label>
-            </div>
           </div>
 
-          {/* Rooms and beds button rows */}
+          {/* Rooms and beds */}
           <div className="ab-filter-section">
             <h3>Rooms and beds</h3>
             {[
@@ -165,6 +212,36 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             ))}
           </div>
 
+          {/* Top-tier stays (Official Airbnb section) */}
+          <div className="ab-filter-section">
+            <h3>Top-tier stays</h3>
+            <div className="ab-toptier-grid">
+              <button
+                type="button"
+                className={`ab-toptier-card ${draft.guestFavouriteOnly ? 'is-selected' : ''}`}
+                onClick={() => updateDraft({ guestFavouriteOnly: !draft.guestFavouriteOnly })}
+              >
+                <LaurelIcon size={20} />
+                <div>
+                  <strong>Guest favourite</strong>
+                  <span>The most loved homes on Airbnb</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`ab-toptier-card ${draft.isLuxeOnly ? 'is-selected' : ''}`}
+                onClick={() => updateDraft({ isLuxeOnly: !draft.isLuxeOnly })}
+              >
+                <span style={{ fontSize: 22 }} aria-hidden="true">💎</span>
+                <div>
+                  <strong>Luxe</strong>
+                  <span>Luxury homes with elevated design</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Property type tiles */}
           <div className="ab-filter-section">
             <h3>Property type</h3>
@@ -176,7 +253,7 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
                     key={tile.id}
                     type="button"
                     className={`ab-ptype-tile ${selected ? 'is-selected' : ''}`}
-                    onClick={() => togglePropertyKind(tile.id)}
+                    onClick={() => toggleList('propertyKinds', tile.id)}
                   >
                     <span className="ab-ptype-icon" aria-hidden="true">{tile.icon}</span>
                     <strong>{tile.label}</strong>
@@ -186,34 +263,68 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
             </div>
           </div>
 
-          {/* Amenities */}
+          {/* Amenities grouped */}
           <div className="ab-filter-section">
             <h3>Amenities</h3>
+            <div className="ab-amenity-subhead">Essentials</div>
             <div className="ab-amenity-pills">
-              {AMENITY_OPTIONS.map((opt) => {
+              {AMENITY_ESSENTIALS.map((opt) => {
                 const selected = draft.amenities.includes(opt.id);
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     className={`ab-filter-pill ${selected ? 'is-selected' : ''}`}
-                    onClick={() => toggleAmenity(opt.id)}
+                    onClick={() => toggleList('amenities', opt.id)}
                   >
                     {opt.label}
                   </button>
                 );
               })}
             </div>
+
+            {showMoreAmenities && (
+              <>
+                <div className="ab-amenity-subhead" style={{ marginTop: 16 }}>
+                  Features &amp; safety
+                </div>
+                <div className="ab-amenity-pills">
+                  {AMENITY_FEATURES.map((opt) => {
+                    const selected = draft.amenities.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`ab-filter-pill ${selected ? 'is-selected' : ''}`}
+                        onClick={() => toggleList('amenities', opt.id)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="ab-things-more"
+              style={{ marginTop: 14 }}
+              onClick={() => setShowMoreAmenities((p) => !p)}
+            >
+              {showMoreAmenities ? 'Show less' : 'Show more'}
+            </button>
           </div>
 
           {/* Booking options */}
-          <div className="ab-filter-section is-last">
+          <div className="ab-filter-section">
             <h3>Booking options</h3>
             <div className="ab-booking-toggles">
               {[
                 { key: 'instantBook', label: 'Instant Book', sub: 'Book without waiting for Host approval' },
                 { key: 'selfCheckIn', label: 'Self check-in', sub: 'Easy access to the property once you arrive' },
-                { key: 'guestFavouriteOnly', label: 'Guest favourite', sub: 'The most loved homes on Airbnb according to guests' },
+                { key: 'allowsPets', label: 'Allows pets', sub: 'Bringing a service animal or pet?' },
+                { key: 'freeCancellation', label: 'Free cancellation', sub: 'Only show stays that offer free cancellation' },
               ].map((opt) => (
                 <button
                   key={opt.key}
@@ -230,6 +341,46 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
                   </span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Accessibility features */}
+          <div className="ab-filter-section">
+            <h3>Accessibility features</h3>
+            <div className="ab-check-grid">
+              {ACCESSIBILITY_OPTIONS.map((opt) => {
+                const checked = (draft.accessibility || []).includes(opt.id);
+                return (
+                  <label key={opt.id} className="ab-check-item">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleList('accessibility', opt.id)}
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Host language */}
+          <div className="ab-filter-section is-last">
+            <h3>Host language</h3>
+            <div className="ab-check-grid">
+              {HOST_LANGUAGES.map((lang) => {
+                const checked = (draft.hostLanguages || []).includes(lang);
+                return (
+                  <label key={lang} className="ab-check-item">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleList('hostLanguages', lang)}
+                    />
+                    <span>{lang}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -250,7 +401,12 @@ export function FiltersModal({ filters, currency, totalMatchesCount, onApply, on
                 amenities: [],
                 instantBook: false,
                 selfCheckIn: false,
+                allowsPets: false,
+                freeCancellation: false,
                 guestFavouriteOnly: false,
+                isLuxeOnly: false,
+                accessibility: [],
+                hostLanguages: [],
               })
             }
           >

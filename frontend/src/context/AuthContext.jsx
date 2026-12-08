@@ -34,7 +34,7 @@ export function AuthProvider({ children, onHydrateResources }) {
         if (!active) return;
         setCurrentUser(res.user);
         if (onHydrateResources) {
-          onHydrateResources(res.wishlist, res.trips);
+          onHydrateResources(res);
         }
       })
       .catch(() => {
@@ -59,7 +59,7 @@ export function AuthProvider({ children, onHydrateResources }) {
   function handleAuthSuccess(res) {
     setCurrentUser(res.user);
     if (onHydrateResources) {
-      onHydrateResources(res.wishlist, res.trips);
+      onHydrateResources(res);
     }
     setAuthModalMode(null);
   }

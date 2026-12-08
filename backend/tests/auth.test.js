@@ -104,7 +104,7 @@ describe('Airbnb India Auth & User API', () => {
     const wishBody = await wishRes.json();
     assert.deepEqual(wishBody.wishlist, ['goa-1', 'man-1']);
 
-    // Add trip
+    // Add trip & verify notification created
     const tripRes = await fetch(`${baseUrl}/api/user/trips`, {
       method: 'POST',
       headers: {
@@ -124,5 +124,55 @@ describe('Airbnb India Auth & User API', () => {
     const tripBody = await tripRes.json();
     assert.equal(tripBody.trips.length, 1);
     assert.equal(tripBody.trips[0].confirmationCode, 'HM9812AB');
+    assert.ok(tripBody.notifications.some((n) => n.title.includes('HM9812AB')));
+
+    // Cancel trip
+    const cancelRes = await fetch(`${baseUrl}/api/user/trips/trip-101/cancel`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${signupBody.token}` },
+    });
+    assert.equal(cancelRes.status, 200);
+    const cancelBody = await cancelRes.json();
+    assert.equal(cancelBody.trips[0].status, 'cancelled');
+
+    // Mark all notifications read
+    const readAllRes = await fetch(`${baseUrl}/api/user/notifications/read-all`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${signupBody.token}` },
+    });
+    assert.equal(readAllRes.status, 200);
+    const readAllBody = await readAllRes.json();
+    assert.ok(readAllBody.notifications.every((n) => n.read === true));
+
+    // Update cost/budget settings
+    const budgetRes = await fetch(`${baseUrl}/api/user/budget`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ limitInr: 75000, defaultGstin: '29ABCDE1234F1Z5' }),
+    });
+    assert.equal(budgetRes.status, 200);
+    const budgetBody = await budgetRes.json();
+    assert.equal(budgetBody.budget.limitInr, 75000);
+    assert.equal(budgetBody.budget.defaultGstin, '29ABCDE1234F1Z5');
+
+    // Send message to host & verify notification
+    const msgRes = await fetch(`${baseUrl}/api/user/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        listing: { id: 'goa-1', title: 'Villa in Assagao', city: 'North Goa', host: { name: 'Siddharth' } },
+        text: 'Is early check-in possible?',
+      }),
+    });
+    assert.equal(msgRes.status, 201);
+    const msgBody = await msgRes.json();
+    assert.ok(msgBody.messages['thread-goa-1']);
+    assert.equal(msgBody.messages['thread-goa-1'].messages.length, 3);
   });
 });
