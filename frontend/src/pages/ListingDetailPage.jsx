@@ -53,6 +53,9 @@ const RATING_CATEGORIES = [
 export function ListingDetailPage({
   listing,
   currency,
+  currentUser,
+  onOpenAuth,
+  onListingUpdated,
   isSaved,
   onToggleSave,
   onOpenWishlistPicker,
@@ -609,7 +612,14 @@ export function ListingDetailPage({
         <AmenitiesModal amenities={listing.amenities} onClose={() => setShowAllAmenities(false)} />
       )}
       {showAllReviews && (
-        <ReviewSummaryModal listing={listing} onClose={() => setShowAllReviews(false)} />
+        <ReviewSummaryModal
+          listing={listing}
+          currentUser={currentUser}
+          onOpenAuth={onOpenAuth}
+          onListingUpdated={onListingUpdated}
+          onShowToast={onShowToast}
+          onClose={() => setShowAllReviews(false)}
+        />
       )}
       {showShare && (
         <ShareModal

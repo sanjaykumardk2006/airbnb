@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getStoredToken, hostApi } from '../../api/client';
 import { formatMoney } from '../../utils/currency';
 import { CloseIcon } from '../icons/AirbnbIcons';
 
@@ -11,7 +12,15 @@ const CITY_RATES = {
   Jaipur: 5400,
 };
 
-export function BecomeHostModal({ currency, onClose, onShowToast }) {
+export function BecomeHostModal({
+  currency,
+  currentUser,
+  onOpenAuth,
+  onListingPublished,
+  onClose,
+  onShowToast,
+}) {
+  const [step, setStep] = useState('estimate'); // 'estimate' | 'publish'
   const [city, setCity] = useState('Bengaluru');
   const [nightsPerMonth, setNightsPerMonth] = useState(12);
   const [spaceType, setSpaceType] = useState('Entire place');
@@ -21,6 +30,48 @@ export function BecomeHostModal({ currency, onClose, onShowToast }) {
   const nightly = Math.round(baseRate * multiplier);
   const monthlyEstimate = nightly * nightsPerMonth;
 
+  const [title, setTitle] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
+  const [pricePerNight, setPricePerNight] = useState(String(nightly));
+  const [bedrooms, setBedrooms] = useState(2);
+  const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handlePublish(e) {
+    e.preventDefault();
+    if (!currentUser || !getStoredToken()) {
+      onClose();
+      onOpenAuth('login');
+      onShowToast('Please log in to publish your listing');
+      return;
+    }
+
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await hostApi.createListing({
+        title,
+        city,
+        neighborhood: neighborhood || 'Central',
+        pricePerNight: Number(pricePerNight),
+        spaceType,
+        bedrooms,
+        guests: bedrooms * 2,
+        description,
+      });
+      if (onListingPublished && res.listing) {
+        onListingPublished(res.listing, res.notifications);
+      }
+      onClose();
+      onShowToast(`Published “${res.listing.title}” in ${res.listing.city}!`);
+    } catch (err) {
+      setError(err.message || 'Could not publish listing');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="ab-modal-backdrop" role="dialog" aria-modal="true" aria-label="Airbnb your home">
       <div className="ab-modal-card ab-host-card">
@@ -28,60 +79,157 @@ export function BecomeHostModal({ currency, onClose, onShowToast }) {
           <button type="button" className="ab-modal-close" onClick={onClose} aria-label="Close">
             <CloseIcon size={16} />
           </button>
-          <h2>Airbnb your home</h2>
+          <h2>{step === 'estimate' ? 'Airbnb your home' : 'Publish your place'}</h2>
           <span style={{ width: 32 }} />
         </div>
 
-        <div className="ab-host-body">
-          <div className="ab-host-kicker">Airbnb it.</div>
-          <div className="ab-host-sub">You could earn</div>
-          <div className="ab-host-amount tabular-nums">{formatMoney(monthlyEstimate, currency)}</div>
-          <div className="ab-host-nights-note tabular-nums">
-            <strong>{nightsPerMonth} nights</strong> at an estimated {formatMoney(nightly, currency)} a night
+        {step === 'estimate' ? (
+          <div className="ab-host-body">
+            <div className="ab-host-kicker">Airbnb it.</div>
+            <div className="ab-host-sub">You could earn</div>
+            <div className="ab-host-amount tabular-nums">{formatMoney(monthlyEstimate, currency)}</div>
+            <div className="ab-host-nights-note tabular-nums">
+              <strong>{nightsPerMonth} nights</strong> at an estimated {formatMoney(nightly, currency)} a night
+            </div>
+
+            <input
+              type="range"
+              min={1}
+              max={30}
+              value={nightsPerMonth}
+              onChange={(e) => setNightsPerMonth(Number(e.target.value))}
+              className="ab-host-slider"
+              aria-label="Nights per month"
+            />
+
+            <div className="ab-host-controls">
+              <label>
+                <span>City in India</span>
+                <select
+                  value={city}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setCity(nextCity);
+                    setPricePerNight(
+                      String(Math.round((CITY_RATES[nextCity] || 4500) * multiplier))
+                    );
+                  }}
+                >
+                  {Object.keys(CITY_RATES).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                <span>Space type</span>
+                <select value={spaceType} onChange={(e) => setSpaceType(e.target.value)}>
+                  <option>Entire place</option>
+                  <option>Private room</option>
+                </select>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className="ab-rausch-cta"
+              onClick={() => {
+                setPricePerNight(String(nightly));
+                setStep('publish');
+              }}
+            >
+              Airbnb Setup
+            </button>
           </div>
+        ) : (
+          <form className="ab-modal-scroll" onSubmit={handlePublish}>
+            {error && (
+              <div className="ab-auth-error" role="alert">
+                {error}
+              </div>
+            )}
 
-          <input
-            type="range"
-            min={1}
-            max={30}
-            value={nightsPerMonth}
-            onChange={(e) => setNightsPerMonth(Number(e.target.value))}
-            className="ab-host-slider"
-            aria-label="Nights per month"
-          />
+            <div className="ab-auth-stack">
+              <div className="ab-auth-field">
+                <label htmlFor="ab-host-title">Listing title</label>
+                <input
+                  id="ab-host-title"
+                  type="text"
+                  placeholder="Sunlit Terrace Flat in Indiranagar"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="ab-auth-field is-bottom">
+                <label htmlFor="ab-host-nb">Neighborhood ({city})</label>
+                <input
+                  id="ab-host-nb"
+                  type="text"
+                  placeholder="e.g., Indiranagar / Assagao / Bandra West"
+                  value={neighborhood}
+                  onChange={(e) => setNeighborhood(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="ab-auth-field is-bottom">
+                <label htmlFor="ab-host-price">Nightly price (INR ₹)</label>
+                <input
+                  id="ab-host-price"
+                  type="number"
+                  min={500}
+                  step={100}
+                  value={pricePerNight}
+                  onChange={(e) => setPricePerNight(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="ab-auth-field is-bottom">
+                <label htmlFor="ab-host-beds">Bedrooms</label>
+                <input
+                  id="ab-host-beds"
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={bedrooms}
+                  onChange={(e) => setBedrooms(Number(e.target.value))}
+                  required
+                />
+              </div>
+            </div>
 
-          <div className="ab-host-controls">
-            <label>
-              <span>City in India</span>
-              <select value={city} onChange={(e) => setCity(e.target.value)}>
-                {Object.keys(CITY_RATES).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="ab-pay-field" style={{ marginBottom: 16 }}>
+              <label htmlFor="ab-host-desc">Description</label>
+              <textarea
+                id="ab-host-desc"
+                rows={3}
+                placeholder="Describe what makes your space special…"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                style={{
+                  border: '1px solid var(--border-medium)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                }}
+              />
+            </div>
 
-            <label>
-              <span>Space type</span>
-              <select value={spaceType} onChange={(e) => setSpaceType(e.target.value)}>
-                <option>Entire place</option>
-                <option>Private room</option>
-              </select>
-            </label>
-          </div>
-
-          <button
-            type="button"
-            className="ab-rausch-cta"
-            onClick={() => {
-              onClose();
-              onShowToast(`Host setup started for ${city} — AirCover for Hosts included.`);
-            }}
-          >
-            Airbnb Setup
-          </button>
-        </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="ab-btn-outline"
+                onClick={() => setStep('estimate')}
+              >
+                Back
+              </button>
+              <button type="submit" className="ab-rausch-cta" disabled={submitting}>
+                {submitting ? 'Publishing…' : currentUser ? 'Publish listing' : 'Log in & publish'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

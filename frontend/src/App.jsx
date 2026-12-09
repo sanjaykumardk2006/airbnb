@@ -1,11 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { listingsApi } from './api/client';
 import {
   ALL_LISTINGS,
-  EXPERIENCES,
   EXPERIENCE_SECTIONS,
-  HOMES,
   HOME_SECTIONS,
-  SERVICES,
   SERVICE_SECTIONS,
 } from './data/listings';
 import { LocaleProvider } from './context/LocaleContext';
@@ -29,6 +27,7 @@ import { BecomeHostModal } from './components/Modals/BecomeHostModal';
 import { WishlistCreateModal } from './components/Modals/WishlistCreateModal';
 import { MessagesModal } from './components/Modals/MessagesModal';
 import { NotificationsModal } from './components/Modals/NotificationsModal';
+import { AccountSettingsModal } from './components/Modals/AccountSettingsModal';
 import { HelpCentreModal } from './components/Modals/HelpCentreModal';
 import { Footer } from './components/Footer/Footer';
 import { MobileBottomNav } from './components/Footer/MobileBottomNav';
@@ -38,6 +37,8 @@ import './components/Modals/Modals.css';
 const DEFAULT_FILTERS = {
   propertyType: 'Any type',
   propertyKinds: [],
+  minPrice: 1500,
+  maxPrice: 20000,
   minBedrooms: 0,
   minBeds: 0,
   minBathrooms: 0,
@@ -68,6 +69,7 @@ function AirbnbShell() {
     messagesByHost,
     notifications,
     budget,
+    hydrateFromServer,
     toggleSave,
     saveToCollection,
     createCollection,
@@ -79,10 +81,20 @@ function AirbnbShell() {
     updateBudget,
     sendMessageToHost,
   } = useBooking();
-  const { currentUser, authModalMode, openAuth, closeAuth, handleAuthSuccess, logout } = useAuth();
+  const {
+    currentUser,
+    authModalMode,
+    openAuth,
+    closeAuth,
+    handleAuthSuccess,
+    updateUserProfile,
+    changePassword,
+    logout,
+  } = useAuth();
 
-  const isScrolled = useScrollCompact(42);
+  const isScrolled = useScrollCompact(120, 24);
 
+  const [catalog, setCatalog] = useState(ALL_LISTINGS);
   const [activePillar, setActivePillar] = useState('homes'); // 'homes' | 'experiences' | 'services'
   const [activePage, setActivePage] = useState('discovery'); // 'discovery' | 'results' | 'wishlists' | 'trips' | 'cost'
 
@@ -100,9 +112,26 @@ function AirbnbShell() {
   const [selectedListing, setSelectedListing] = useState(null);
   const [bookingDraft, setBookingDraft] = useState(null);
   const [wishlistTarget, setWishlistTarget] = useState(null);
-  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'notifications' | 'help'
+  const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'notifications' | 'account' | 'help'
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    listingsApi
+      .getAll()
+      .then((res) => {
+        if (active && Array.isArray(res.listings) && res.listings.length > 0) {
+          setCatalog(res.listings);
+        }
+      })
+      .catch(() => {
+        // Offline / frontend-only fallback already initialized via ALL_LISTINGS
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function showToast(message) {
     setToast(message);
@@ -111,10 +140,8 @@ function AirbnbShell() {
   }
 
   const pillarPool = useMemo(() => {
-    if (activePillar === 'experiences') return EXPERIENCES;
-    if (activePillar === 'services') return SERVICES;
-    return HOMES;
-  }, [activePillar]);
+    return catalog.filter((item) => item.pillar === activePillar);
+  }, [catalog, activePillar]);
 
   const activeSections = useMemo(() => {
     if (activePillar === 'experiences') return EXPERIENCE_SECTIONS;
@@ -136,7 +163,8 @@ function AirbnbShell() {
         if ((searchState.guests.pets > 0 || filterDraft.allowsPets) && !item.allowsPets) return false;
         if (activeCategory !== 'all' && !(item.category || []).includes(activeCategory)) return false;
 
-        if (filterDraft.propertyType !== 'Any type' &&
+        if (
+          filterDraft.propertyType !== 'Any type' &&
           (item.placeScope || item.propertyType) !== filterDraft.propertyType
         ) {
           return false;
@@ -147,6 +175,34 @@ function AirbnbShell() {
           !filterDraft.propertyKinds.includes(item.propertyType)
         ) {
           return false;
+        }
+        if (item.pricePerNight < filterDraft.minPrice || item.pricePerNight > filterDraft.maxPrice) {
+          return false;
+        }
+        if (filterDraft.minBedrooms > 0 && item.bedrooms < filterDraft.minBedrooms) return false;
+        if (filterDraft.minBeds > 0 && item.beds < filterDraft.minBeds) return false;
+        if ((filterDraft.minBathrooms || 0) > 0 && item.bathrooms < filterDraft.minBathrooms) {
+          return false;
+        }
+        if (filterDraft.instantBook && !item.instantBook) return false;
+        if (filterDraft.selfCheckIn && !item.selfCheckIn) return false;
+        if (filterDraft.freeCancellation && !item.freeCancellation) return false;
+        if (filterDraft.guestFavouriteOnly && !item.isGuestFavourite) return false;
+        if (filterDraft.isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
+        if (filterDraft.amenities.length > 0) {
+          const hasAll = filterDraft.amenities.every((a) => (item.amenities || []).includes(a));
+          if (!hasAll) return false;
+        }
+        if (Array.isArray(filterDraft.accessibility) && filterDraft.accessibility.length > 0) {
+          const hasAcc = filterDraft.accessibility.every((a) =>
+            (item.accessibility || []).includes(a)
+          );
+          if (!hasAcc) return false;
+        }
+        if (Array.isArray(filterDraft.hostLanguages) && filterDraft.hostLanguages.length > 0) {
+          const langs = item.host?.languages || ['English'];
+          const speaksAny = filterDraft.hostLanguages.some((l) => langs.includes(l));
+          if (!speaksAny) return false;
         }
         return true;
       });
@@ -163,10 +219,19 @@ function AirbnbShell() {
     let count = 0;
     if (filters.propertyType !== 'Any type') count += 1;
     if ((filters.propertyKinds || []).length > 0) count += filters.propertyKinds.length;
+    if (filters.minPrice > 1500 || filters.maxPrice < 20000) count += 1;
     if (filters.minBedrooms > 0) count += 1;
     if (filters.minBeds > 0) count += 1;
     if ((filters.minBathrooms || 0) > 0) count += 1;
-    return count;
+    if (filters.amenities.length > 0) count += filters.amenities.length;
+    if (filters.instantBook) count += 1;
+    if (filters.selfCheckIn) count += 1;
+    if (filters.allowsPets) count += 1;
+    if (filters.freeCancellation) count += 1;
+    if (filters.guestFavouriteOnly) count += 1;
+    if (filters.isLuxeOnly) count += 1;
+    if ((filters.accessibility || []).length > 0) count += filters.accessibility.length;
+    if ((filters.hostLanguages || []).length > 0) count += filters.hostLanguages.length;
     return count;
   }, [filters]);
 
@@ -217,7 +282,7 @@ function AirbnbShell() {
   function handleNotificationNavigate(notif) {
     setActiveModal(null);
     if (notif.targetListingId) {
-      const target = ALL_LISTINGS.find((x) => x.id === notif.targetListingId);
+      const target = catalog.find((x) => x.id === notif.targetListingId);
       if (target) setSelectedListing(target);
       return;
     }
@@ -230,6 +295,11 @@ function AirbnbShell() {
       setActivePage(notif.targetPage);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  }
+
+  function handleListingUpdated(updated) {
+    setCatalog((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    setSelectedListing((prev) => (prev && prev.id === updated.id ? updated : prev));
   }
 
   const isResultsRoute =
@@ -283,6 +353,7 @@ function AirbnbShell() {
           setActivePage('cost');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenAccountSettings={() => setActiveModal('account')}
         onOpenHelp={() => setActiveModal('help')}
       />
 
@@ -301,7 +372,7 @@ function AirbnbShell() {
       <main>
         {activePage === 'wishlists' ? (
           <WishlistsPage
-            allListings={ALL_LISTINGS}
+            allListings={catalog}
             savedIds={savedIds}
             collections={collections}
             currency={currency}
@@ -413,13 +484,19 @@ function AirbnbShell() {
           setActivePage('trips');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onAuth={() => openAuth('login')}
+        onAuth={() => {
+          if (currentUser) setActiveModal('account');
+          else openAuth('login');
+        }}
       />
 
       {selectedListing && (
         <ListingDetailPage
           listing={selectedListing}
           currency={currency}
+          currentUser={currentUser}
+          onOpenAuth={(mode = 'login') => openAuth(mode)}
+          onListingUpdated={handleListingUpdated}
           isSaved={savedIds.includes(selectedListing.id)}
           onToggleSave={(id) => toggleSave(id, showToast)}
           onOpenWishlistPicker={(item) => setWishlistTarget(item)}
@@ -494,6 +571,14 @@ function AirbnbShell() {
       {activeModal === 'host' && (
         <BecomeHostModal
           currency={currency}
+          currentUser={currentUser}
+          onOpenAuth={(mode = 'login') => openAuth(mode)}
+          onListingPublished={(newListing, nextNotifs) => {
+            setCatalog((prev) => [newListing, ...prev]);
+            if (Array.isArray(nextNotifs)) {
+              hydrateFromServer({ notifications: nextNotifs });
+            }
+          }}
           onClose={() => setActiveModal(null)}
           onShowToast={showToast}
         />
@@ -533,6 +618,16 @@ function AirbnbShell() {
           onDelete={deleteNotification}
           onNavigate={handleNotificationNavigate}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'account' && currentUser && (
+        <AccountSettingsModal
+          currentUser={currentUser}
+          onUpdateProfile={updateUserProfile}
+          onChangePassword={changePassword}
+          onClose={() => setActiveModal(null)}
+          onShowToast={showToast}
         />
       )}
 

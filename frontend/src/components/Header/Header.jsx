@@ -42,6 +42,7 @@ export function Header({
   onOpenMessages,
   onOpenNotifications,
   onOpenCostManager,
+  onOpenAccountSettings,
   onOpenHelp,
 }) {
   const [activeField, setActiveField] = useState(null); // null | 'where' | 'checkin' | 'checkout' | 'who'
@@ -385,6 +386,16 @@ export function Header({
                     {currentUser && (
                       <>
                         <div className="ab-dropdown-divider" />
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenAccountSettings();
+                          }}
+                        >
+                          Account &amp; security
+                        </button>
                         <button
                           type="button"
                           className="ab-dropdown-item"
