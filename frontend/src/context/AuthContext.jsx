@@ -64,6 +64,20 @@ export function AuthProvider({ children, onHydrateResources }) {
     setAuthModalMode(null);
   }
 
+  async function updateUserProfile(payload) {
+    const res = await authApi.updateProfile(payload);
+    setCurrentUser(res.user);
+    return res.user;
+  }
+
+  async function changePassword(payload) {
+    const res = await authApi.changePassword(payload);
+    if (onHydrateResources && Array.isArray(res.notifications)) {
+      onHydrateResources({ notifications: res.notifications });
+    }
+    return res;
+  }
+
   function logout() {
     authApi.logout().catch(() => {});
     setStoredToken('');
@@ -78,6 +92,8 @@ export function AuthProvider({ children, onHydrateResources }) {
         openAuth,
         closeAuth,
         handleAuthSuccess,
+        updateUserProfile,
+        changePassword,
         logout,
       }}
     >

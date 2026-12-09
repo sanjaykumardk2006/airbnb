@@ -71,6 +71,7 @@ export function BookingProvider({ children }) {
   const hydrateFromServer = useCallback((resources) => {
     if (!resources) return;
     if (Array.isArray(resources.wishlist)) setSavedIds(resources.wishlist);
+    if (Array.isArray(resources.collections)) setCollections(resources.collections);
     if (Array.isArray(resources.trips)) setTrips(resources.trips);
     if (Array.isArray(resources.notifications)) setNotifications(resources.notifications);
     if (resources.budget && typeof resources.budget === 'object') setBudget(resources.budget);
@@ -107,13 +108,17 @@ export function BookingProvider({ children }) {
       }
       return next;
     });
-    setCollections((prev) =>
-      prev.map((c) =>
+    setCollections((prev) => {
+      const nextCols = prev.map((c) =>
         c.id === collectionId && !c.listingIds.includes(listingId)
           ? { ...c, listingIds: [...c.listingIds, listingId] }
           : c
-      )
-    );
+      );
+      if (getStoredToken()) {
+        userApi.saveCollections(nextCols).catch(() => {});
+      }
+      return nextCols;
+    });
   }, []);
 
   const createCollection = useCallback((name, initialListingId = null) => {
@@ -122,7 +127,13 @@ export function BookingProvider({ children }) {
       name: name.trim(),
       listingIds: initialListingId ? [initialListingId] : [],
     };
-    setCollections((prev) => [col, ...prev]);
+    setCollections((prev) => {
+      const nextCols = [col, ...prev];
+      if (getStoredToken()) {
+        userApi.saveCollections(nextCols).catch(() => {});
+      }
+      return nextCols;
+    });
     if (initialListingId) {
       setSavedIds((prev) => {
         const next = prev.includes(initialListingId) ? prev : [...prev, initialListingId];

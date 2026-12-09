@@ -16,11 +16,17 @@ export async function requireAuth(req, res, db) {
     return null;
   }
 
+  if (payload.jti && (await db.isTokenRevoked(payload.jti))) {
+    sendError(res, 401, 'Session has been logged out');
+    return null;
+  }
+
   const user = await db.findUserById(payload.sub);
   if (!user) {
     sendError(res, 401, 'Account no longer exists');
     return null;
   }
 
+  req.authPayload = payload;
   return user;
 }

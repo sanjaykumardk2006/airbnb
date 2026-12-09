@@ -174,5 +174,79 @@ describe('Airbnb India Auth & User API', () => {
     const msgBody = await msgRes.json();
     assert.ok(msgBody.messages['thread-goa-1']);
     assert.equal(msgBody.messages['thread-goa-1'].messages.length, 3);
+
+    // Fetch listings & post review
+    const listingsRes = await fetch(`${baseUrl}/api/listings?where=Bengaluru`);
+    assert.equal(listingsRes.status, 200);
+    const listingsBody = await listingsRes.json();
+    assert.ok(listingsBody.listings.length > 0);
+
+    const revRes = await fetch(`${baseUrl}/api/listings/blr-1/reviews`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ rating: 5, text: 'Loved the Indiranagar balcony and fast Wi-Fi!', city: 'Mumbai' }),
+    });
+    assert.equal(revRes.status, 201);
+    const revBody = await revRes.json();
+    assert.equal(revBody.listing.reviews[0].author, 'Priya Sharma');
+
+    // Host listing creation
+    const hostRes = await fetch(`${baseUrl}/api/host/listings`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        title: 'Garden Flat in Koramangala',
+        city: 'Bengaluru',
+        neighborhood: 'Koramangala',
+        pricePerNight: 4200,
+      }),
+    });
+    assert.equal(hostRes.status, 201);
+    const hostBody = await hostRes.json();
+    assert.equal(hostBody.listing.city, 'Bengaluru');
+
+    // Update profile & change password
+    const profRes = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ name: 'Priya S.' }),
+    });
+    assert.equal(profRes.status, 200);
+    const profBody = await profRes.json();
+    assert.equal(profBody.user.name, 'Priya S.');
+
+    const pwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        currentPassword: 'MyStrongPassword9',
+        newPassword: 'UpdatedPassword10',
+      }),
+    });
+    assert.equal(pwRes.status, 200);
+
+    // Logout revokes token on server
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${signupBody.token}` },
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const revokedMe = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${signupBody.token}` },
+    });
+    assert.equal(revokedMe.status, 401);
   });
 });

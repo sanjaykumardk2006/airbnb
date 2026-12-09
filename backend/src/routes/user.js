@@ -22,6 +22,21 @@ export async function handleUserRoutes(req, res, pathname, db) {
     return sendJson(res, 200, { wishlist });
   }
 
+  // Wishlist Collections
+  if (req.method === 'GET' && pathname === '/api/user/collections') {
+    const { collections } = await db.getUserResources(user.id);
+    return sendJson(res, 200, { collections });
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/user/collections') {
+    const body = await readJsonBody(req);
+    if (!Array.isArray(body.collections)) {
+      return sendError(res, 400, 'collections must be an array.');
+    }
+    const collections = await db.setCollections(user.id, body.collections);
+    return sendJson(res, 200, { collections });
+  }
+
   // Trips
   if (req.method === 'GET' && pathname === '/api/user/trips') {
     const { trips } = await db.getUserResources(user.id);

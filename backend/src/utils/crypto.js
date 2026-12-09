@@ -38,6 +38,7 @@ export function signToken(payload, secret, ttlSeconds = 60 * 60 * 24 * 7) {
   const body = base64UrlEncode(
     JSON.stringify({
       ...payload,
+      jti: crypto.randomUUID(),
       iat: now,
       exp: now + ttlSeconds,
     })

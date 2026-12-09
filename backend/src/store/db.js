@@ -29,6 +29,11 @@ const DEFAULT_BUDGET = {
   alertThresholdPct: 85,
 };
 
+const DEFAULT_COLLECTIONS = [
+  { id: 'col-goa', name: 'Goa December', listingIds: ['goa-1'] },
+  { id: 'col-blr', name: 'Bengaluru Workcations', listingIds: ['blr-1'] },
+];
+
 function buildInitialNotifications(name) {
   const now = new Date().toISOString();
   return [
@@ -78,21 +83,15 @@ export class JsonDatabase {
             createdAt: '2026-12-01T10:00:00.000Z',
           },
         ],
-        wishlists: {
-          usr_demo_india: ['blr-1', 'goa-1'],
-        },
-        trips: {
-          usr_demo_india: [],
-        },
-        notifications: {
-          usr_demo_india: buildInitialNotifications('Aarav'),
-        },
-        budgets: {
-          usr_demo_india: { ...DEFAULT_BUDGET },
-        },
-        messages: {
-          usr_demo_india: {},
-        },
+        wishlists: { usr_demo_india: ['blr-1', 'goa-1'] },
+        collections: { usr_demo_india: DEFAULT_COLLECTIONS },
+        trips: { usr_demo_india: [] },
+        notifications: { usr_demo_india: buildInitialNotifications('Aarav') },
+        budgets: { usr_demo_india: { ...DEFAULT_BUDGET } },
+        messages: { usr_demo_india: {} },
+        customListings: [],
+        customReviews: {},
+        revokedTokens: [],
       };
       await fs.writeFile(this.filePath, JSON.stringify(seed, null, 2), 'utf8');
     }
@@ -104,10 +103,14 @@ export class JsonDatabase {
     const raw = await fs.readFile(this.filePath, 'utf8');
     const parsed = JSON.parse(raw);
     parsed.wishlists ||= {};
+    parsed.collections ||= {};
     parsed.trips ||= {};
     parsed.notifications ||= {};
     parsed.budgets ||= {};
     parsed.messages ||= {};
+    parsed.customListings ||= [];
+    parsed.customReviews ||= {};
+    parsed.revokedTokens ||= [];
     return parsed;
   }
 
@@ -122,6 +125,23 @@ export class JsonDatabase {
     });
     this.writeQueue = task.catch(() => {});
     return task;
+  }
+
+  async isTokenRevoked(jti) {
+    if (!jti) return false;
+    const data = await this.read();
+    return data.revokedTokens.some((t) => t.jti === jti);
+  }
+
+  async revokeToken(jti, exp) {
+    if (!jti) return;
+    const now = Math.floor(Date.now() / 1000);
+    await this.mutate((data) => {
+      data.revokedTokens = data.revokedTokens.filter((t) => !t.exp || t.exp > now);
+      if (!data.revokedTokens.some((t) => t.jti === jti)) {
+        data.revokedTokens.push({ jti, exp: exp || now + 604800 });
+      }
+    });
   }
 
   async findUserByIdentifier(identifier) {
@@ -171,6 +191,7 @@ export class JsonDatabase {
 
       data.users.push(user);
       data.wishlists[user.id] = [];
+      data.collections[user.id] = [];
       data.trips[user.id] = [];
       data.notifications[user.id] = buildInitialNotifications(user.name.split(' ')[0]);
       data.budgets[user.id] = { ...DEFAULT_BUDGET };
@@ -179,10 +200,72 @@ export class JsonDatabase {
     });
   }
 
+  async updateUserProfile(userId, { name, email, phone }) {
+    return this.mutate((data) => {
+      const idx = data.users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        const err = new Error('Account not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const user = data.users[idx];
+      const nextEmail = email !== undefined ? normalizeEmail(email) || null : user.email;
+      const nextPhone = phone !== undefined ? normalizePhone(phone) || null : user.phone;
+
+      if (nextEmail && data.users.some((u) => u.id !== userId && u.email === nextEmail)) {
+        const err = new Error('Email is already registered to another account.');
+        err.statusCode = 409;
+        throw err;
+      }
+      if (nextPhone && data.users.some((u) => u.id !== userId && u.phone === nextPhone)) {
+        const err = new Error('Phone number is already registered to another account.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const updated = {
+        ...user,
+        name: name ? name.trim() : user.name,
+        email: nextEmail,
+        phone: nextPhone,
+        contact: nextEmail || nextPhone || user.contact,
+        updatedAt: new Date().toISOString(),
+      };
+      data.users[idx] = updated;
+      return sanitizeUser(updated);
+    });
+  }
+
+  async updateUserPassword(userId, newHash) {
+    return this.mutate((data) => {
+      const idx = data.users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        const err = new Error('Account not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      data.users[idx].passwordHash = newHash;
+      data.users[idx].updatedAt = new Date().toISOString();
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'security',
+        title: 'Password updated',
+        body: 'Your account password was changed successfully.',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+      return { notifications: data.notifications[userId] };
+    });
+  }
+
   async getUserResources(userId) {
     const data = await this.read();
     return {
       wishlist: data.wishlists[userId] || [],
+      collections: data.collections[userId] || [],
       trips: data.trips[userId] || [],
       notifications: data.notifications[userId] || [],
       budget: data.budgets[userId] || { ...DEFAULT_BUDGET },
@@ -195,6 +278,13 @@ export class JsonDatabase {
       const unique = Array.from(new Set(listingIds.filter((x) => typeof x === 'string')));
       data.wishlists[userId] = unique;
       return unique;
+    });
+  }
+
+  async setCollections(userId, collections) {
+    return this.mutate((data) => {
+      data.collections[userId] = Array.isArray(collections) ? collections : [];
+      return data.collections[userId];
     });
   }
 
@@ -377,6 +467,64 @@ export class JsonDatabase {
         messages: data.messages[userId],
         notifications: data.notifications[userId],
       };
+    });
+  }
+
+  async getCustomListings() {
+    const data = await this.read();
+    return data.customListings || [];
+  }
+
+  async addHostListing(userId, listing) {
+    return this.mutate((data) => {
+      const created = {
+        ...listing,
+        id: `host_${crypto.randomUUID().slice(0, 8)}`,
+        ownerId: userId,
+        createdAt: new Date().toISOString(),
+      };
+      data.customListings.unshift(created);
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'booking',
+        title: `Published “${created.title}”`,
+        body: `Your listing in ${created.city} is now live on Airbnb India.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetListingId: created.id,
+      });
+      return {
+        listing: created,
+        notifications: data.notifications[userId],
+      };
+    });
+  }
+
+  async getCustomReviews(listingId) {
+    const data = await this.read();
+    return data.customReviews[listingId] || [];
+  }
+
+  async getAllCustomReviews() {
+    const data = await this.read();
+    return data.customReviews || {};
+  }
+
+  async addReview(listingId, review) {
+    return this.mutate((data) => {
+      if (!Array.isArray(data.customReviews[listingId])) {
+        data.customReviews[listingId] = [];
+      }
+      const created = {
+        id: `rev_${crypto.randomUUID().slice(0, 8)}`,
+        ...review,
+        date: new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+      };
+      data.customReviews[listingId].unshift(created);
+      return data.customReviews[listingId];
     });
   }
 }

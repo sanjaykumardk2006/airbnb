@@ -61,8 +61,56 @@ export const authApi = {
   me() {
     return request('/api/auth/me', { method: 'GET' });
   },
+  updateProfile(payload) {
+    return request('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  changePassword(payload) {
+    return request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
   logout() {
     return request('/api/auth/logout', { method: 'POST' });
+  },
+};
+
+export const listingsApi = {
+  getAll(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/listings${suffix}`, { method: 'GET' });
+  },
+  getById(id) {
+    return request(`/api/listings/${encodeURIComponent(id)}`, { method: 'GET' });
+  },
+  addReview(id, payload) {
+    return request(`/api/listings/${encodeURIComponent(id)}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  getDestinations() {
+    return request('/api/destinations', { method: 'GET' });
+  },
+};
+
+export const hostApi = {
+  estimate(params) {
+    const qs = new URLSearchParams(params);
+    return request(`/api/host/estimate?${qs.toString()}`, { method: 'GET' });
+  },
+  createListing(payload) {
+    return request('/api/host/listings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };
 
@@ -71,6 +119,12 @@ export const userApi = {
     return request('/api/user/wishlist', {
       method: 'PUT',
       body: JSON.stringify({ wishlist }),
+    });
+  },
+  saveCollections(collections) {
+    return request('/api/user/collections', {
+      method: 'PUT',
+      body: JSON.stringify({ collections }),
     });
   },
   addTrip(trip) {

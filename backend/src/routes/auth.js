@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { normalizeEmail, normalizePhone, sanitizeUser } from '../store/db.js';
-import { hashPassword, signToken, verifyPassword } from '../utils/crypto.js';
+import { hashPassword, signToken, verifyPassword, verifyToken } from '../utils/crypto.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -82,7 +82,57 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     });
   }
 
+  if (req.method === 'PATCH' && pathname === '/api/auth/profile') {
+    const userRecord = await requireAuth(req, res, db);
+    if (!userRecord) return;
+    const body = await readJsonBody(req);
+    const name = body.name !== undefined ? String(body.name).trim() : undefined;
+    const email = body.email !== undefined ? normalizeEmail(body.email) : undefined;
+    const phone = body.phone !== undefined ? normalizePhone(body.phone) : undefined;
+
+    if (name !== undefined && name.length < 2) {
+      return sendError(res, 400, 'Name must be at least 2 characters long.');
+    }
+    if (email && !EMAIL_RE.test(email)) {
+      return sendError(res, 400, 'Please enter a valid email address.');
+    }
+    if (phone && phone.replace(/[^\d]/g, '').length < 10) {
+      return sendError(res, 400, 'Please enter a valid 10-digit phone number.');
+    }
+
+    const updatedUser = await db.updateUserProfile(userRecord.id, { name, email, phone });
+    return sendJson(res, 200, { user: updatedUser });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/change-password') {
+    const userRecord = await requireAuth(req, res, db);
+    if (!userRecord) return;
+    const body = await readJsonBody(req);
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+
+    if (!currentPassword || newPassword.length < 8) {
+      return sendError(res, 400, 'Current password and a new password (min 8 chars) are required.');
+    }
+    const valid = await verifyPassword(currentPassword, userRecord.passwordHash);
+    if (!valid) {
+      return sendError(res, 401, 'Current password is incorrect.');
+    }
+
+    const nextHash = await hashPassword(newPassword);
+    const result = await db.updateUserPassword(userRecord.id, nextHash);
+    return sendJson(res, 200, { ok: true, notifications: result.notifications });
+  }
+
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
+    const header = req.headers.authorization || '';
+    if (header.startsWith('Bearer ')) {
+      const token = header.slice('Bearer '.length).trim();
+      const payload = verifyToken(token, config.jwtSecret);
+      if (payload?.jti) {
+        await db.revokeToken(payload.jti, payload.exp);
+      }
+    }
     return sendJson(res, 200, { ok: true });
   }
 
