@@ -193,6 +193,44 @@ export function CategoryIcon({ id, size = 24 }) {
           <path d="M2 19h20" />
         </svg>
       );
+    case 'Wellness':
+      return (
+        <svg {...props}>
+          <path d="M12 20c4.5-2.2 7-6 7-10.5C16.5 9.5 14 11 12 13.5 10 11 7.5 9.5 5 9.5 5 14 7.5 17.8 12 20Z" />
+          <path d="M12 13.5C13.8 10 14 6.5 12 4c-2 2.5-1.8 6 0 9.5Z" />
+        </svg>
+      );
+    case 'Sightseeing':
+      return (
+        <svg {...props}>
+          <path d="M4 21h16" />
+          <path d="M6 21V9h12v12" />
+          <path d="M4 9l8-5 8 5" />
+          <path d="M10 21v-5a2 2 0 0 1 4 0v5" />
+        </svg>
+      );
+    case 'Workshops':
+      return (
+        <svg {...props}>
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" />
+        </svg>
+      );
+    case 'Nightlife':
+      return (
+        <svg {...props}>
+          <path d="M9 18V5l12-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="18" cy="16" r="3" />
+        </svg>
+      );
+    case 'Catering':
+      return (
+        <svg {...props}>
+          <path d="M8 22h8" />
+          <path d="M12 15v7" />
+          <path d="M6 3h12l-1.5 7.5a4.5 4.5 0 0 1-9 0L6 3Z" />
+        </svg>
+      );
     default:
       return (
         <svg {...props}>

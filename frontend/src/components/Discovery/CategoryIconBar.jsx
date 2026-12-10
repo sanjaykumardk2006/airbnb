@@ -73,7 +73,7 @@ export function CategoryIconBar({
           <div
             ref={trackRef}
             className={`ab-cat-icon-list no-scrollbar ${
-              categories.length >= 8 ? 'is-spread' : ''
+              categories.length >= 6 ? 'is-spread' : ''
             }`}
             role="tablist"
             aria-label="Categories"
