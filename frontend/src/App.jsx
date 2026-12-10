@@ -439,6 +439,7 @@ function AirbnbShell() {
           />
         ) : (
           <HomePage
+            activePillar={activePillar}
             sections={activeSections}
             items={pillarPool}
             currency={currency}

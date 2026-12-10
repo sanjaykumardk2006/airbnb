@@ -1,6 +1,7 @@
 import { ListingSectionCarousel } from '../components/Discovery/ListingSectionCarousel';
 
 export function HomePage({
+  activePillar = 'homes',
   sections,
   items,
   currency,
@@ -11,6 +12,13 @@ export function HomePage({
   onExploreAll,
   showTotalWithTaxes,
 }) {
+  const ctaLabel =
+    activePillar === 'services'
+      ? 'Show more services'
+      : activePillar === 'experiences'
+      ? 'Show more experiences'
+      : 'Show more places';
+
   return (
     <div className="ab-container ab-discovery-main">
       {sections.map((section) => {
@@ -33,7 +41,7 @@ export function HomePage({
       <div className="ab-continue-exploring">
         <h3>Continue exploring across India</h3>
         <button type="button" className="ab-continue-btn" onClick={onExploreAll}>
-          Show more places
+          {ctaLabel}
         </button>
       </div>
     </div>

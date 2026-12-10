@@ -171,6 +171,28 @@ export function CategoryIcon({ id, size = 24 }) {
           <line x1="8.12" y1="8.12" x2="12" y2="12" />
         </svg>
       );
+    case 'Training':
+      return (
+        <svg {...props}>
+          <path d="M6.5 6.5 17.5 17.5" />
+          <path d="m21 21-1-1" />
+          <path d="m3 3 1 1" />
+          <path d="m18 22 4-4" />
+          <path d="m2 6 4-4" />
+          <path d="m3 10 7-7" />
+          <path d="m14 21 7-7" />
+        </svg>
+      );
+    case 'Prepared meals':
+      return (
+        <svg {...props}>
+          <path d="M4 16h16" />
+          <path d="M5 16a7 7 0 0 1 14 0" />
+          <path d="M12 6v3" />
+          <circle cx="12" cy="5" r="1" />
+          <path d="M2 19h20" />
+        </svg>
+      );
     default:
       return (
         <svg {...props}>
