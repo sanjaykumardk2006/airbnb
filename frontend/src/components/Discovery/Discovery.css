@@ -5,18 +5,18 @@
 }
 
 .ab-cat-bar-inner {
+  height: 78px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding-top: 6px;
-  padding-bottom: 0;
+  gap: 24px;
 }
 
 .ab-cat-scroll-wrap {
   position: relative;
   flex: 1;
   min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
 }
@@ -26,49 +26,82 @@
   content: '';
   position: absolute;
   top: 0;
-  bottom: 2px;
-  width: 28px;
+  bottom: 1px;
+  width: 44px;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
   z-index: 2;
 }
 
 .ab-cat-scroll-wrap::before {
   left: 0;
-  background: linear-gradient(to right, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0));
+  background: linear-gradient(to right, #ffffff 35%, rgba(255, 255, 255, 0));
 }
 
 .ab-cat-scroll-wrap::after {
   right: 0;
-  background: linear-gradient(to left, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0));
+  background: linear-gradient(to left, #ffffff 35%, rgba(255, 255, 255, 0));
+}
+
+.ab-cat-scroll-wrap.has-prev::before,
+.ab-cat-scroll-wrap.has-next::after {
+  opacity: 1;
 }
 
 .ab-cat-icon-list {
+  width: 100%;
+  height: 100%;
   display: flex;
-  align-items: center;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: 32px;
   overflow-x: auto;
-  padding: 6px 24px 0;
+  padding: 0;
+}
+
+.ab-cat-icon-list.is-spread {
+  justify-content: space-between;
+  gap: clamp(24px, 2.2vw, 36px);
 }
 
 .ab-cat-icon-tab {
   position: relative;
-  display: flex;
+  height: 100%;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  padding: 6px 0 14px;
+  padding: 2px 2px 0;
   color: var(--ink-secondary);
   opacity: 0.78;
   font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
   transition: color 140ms ease, opacity 140ms ease;
 }
 
+.ab-cat-icon-tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
 .ab-cat-icon-tab:hover {
   color: var(--ink-primary);
   opacity: 1;
+}
+
+.ab-cat-icon-tab:hover::after {
+  background: var(--border-light);
 }
 
 .ab-cat-icon-tab.is-active {
@@ -78,19 +111,13 @@
 }
 
 .ab-cat-icon-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
   background: var(--ink-primary);
 }
 
 .ab-cat-scroll-btn {
   position: absolute;
   top: 50%;
-  transform: translateY(-55%);
+  transform: translateY(-50%);
   z-index: 3;
   width: 28px;
   height: 28px;
@@ -101,6 +128,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.ab-cat-scroll-btn:hover {
+  transform: translateY(-50%) scale(1.06);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 
 .ab-cat-scroll-btn.is-left {
@@ -114,9 +147,9 @@
 .ab-cat-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
-  padding-bottom: 8px;
+  padding: 0;
 }
 
 @media (max-width: 1024px) {
@@ -125,13 +158,20 @@
   }
 }
 
+@media (max-width: 743px) {
+  .ab-cat-bar-inner {
+    height: 68px;
+    gap: 12px;
+  }
+}
+
 .ab-filters-btn {
-  height: 40px;
+  height: 48px;
   padding: 0 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-light);
   background: #ffffff;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -159,17 +199,18 @@
 }
 
 .ab-tax-toggle-btn {
-  height: 40px;
-  padding: 0 14px;
+  height: 48px;
+  padding: 0 14px 0 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-light);
   background: #ffffff;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .ab-tax-toggle-btn:hover {
@@ -177,13 +218,14 @@
 }
 
 .ab-switch-track {
-  width: 34px;
-  height: 22px;
+  width: 36px;
+  height: 24px;
   border-radius: var(--radius-pill);
   background: #b0b0b0;
   padding: 2px;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   transition: background-color 180ms ease;
 }
 
@@ -192,10 +234,11 @@
 }
 
 .ab-switch-thumb {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   transition: transform 180ms ease;
 }
 

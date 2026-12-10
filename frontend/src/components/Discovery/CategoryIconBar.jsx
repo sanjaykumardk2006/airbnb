@@ -35,21 +35,30 @@ export function CategoryIconBar({
   }
 
   useEffect(() => {
-    syncArrows();
+    const el = trackRef.current;
+    if (el) el.scrollLeft = 0;
+    const rafId = requestAnimationFrame(syncArrows);
     window.addEventListener('resize', syncArrows);
-    return () => window.removeEventListener('resize', syncArrows);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncArrows);
+    };
   }, [activePillar]);
 
   function scrollCats(dir) {
     const el = trackRef.current;
     if (!el) return;
-    el.scrollBy({ left: dir * 280, behavior: 'smooth' });
+    el.scrollBy({ left: dir * 320, behavior: 'smooth' });
   }
 
   return (
     <div className="ab-cat-bar">
       <div className="ab-container ab-cat-bar-inner">
-        <div className="ab-cat-scroll-wrap">
+        <div
+          className={`ab-cat-scroll-wrap ${canPrev ? 'has-prev' : ''} ${
+            canNext ? 'has-next' : ''
+          }`}
+        >
           {canPrev && (
             <button
               type="button"
@@ -63,7 +72,9 @@ export function CategoryIconBar({
 
           <div
             ref={trackRef}
-            className="ab-cat-icon-list no-scrollbar"
+            className={`ab-cat-icon-list no-scrollbar ${
+              categories.length >= 8 ? 'is-spread' : ''
+            }`}
             role="tablist"
             aria-label="Categories"
             onScroll={syncArrows}
