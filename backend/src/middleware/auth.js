@@ -30,3 +30,13 @@ export async function requireAuth(req, res, db) {
   req.authPayload = payload;
   return user;
 }
+
+export async function optionalAuth(req, db) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length).trim();
+  const payload = verifyToken(token, config.jwtSecret);
+  if (!payload || !payload.sub) return null;
+  if (payload.jti && (await db.isTokenRevoked(payload.jti))) return null;
+  return db.findUserById(payload.sub);
+}

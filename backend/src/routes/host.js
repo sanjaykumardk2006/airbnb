@@ -104,5 +104,40 @@ export async function handleHostRoutes(req, res, url, db) {
     return sendJson(res, 201, result);
   }
 
+  if (req.method === 'GET' && pathname === '/api/host/listings') {
+    const user = await requireAuth(req, res, db);
+    if (!user) return true;
+    const listings = await db.getHostListings(user.id);
+    return sendJson(res, 200, { listings });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/host/earnings') {
+    const user = await requireAuth(req, res, db);
+    if (!user) return true;
+    const earnings = await db.getHostEarnings(user.id);
+    return sendJson(res, 200, { earnings });
+  }
+
+  const hostListingMatch = pathname.match(/^\/api\/host\/listings\/([^/]+)$/);
+  if (hostListingMatch) {
+    const user = await requireAuth(req, res, db);
+    if (!user) return true;
+    const listingId = decodeURIComponent(hostListingMatch[1]);
+
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (body.pricePerNight !== undefined && (!Number.isFinite(Number(body.pricePerNight)) || Number(body.pricePerNight) < 500)) {
+        return sendError(res, 400, 'Nightly price must be at least ₹500.');
+      }
+      const listing = await db.updateHostListing(user.id, listingId, body);
+      return sendJson(res, 200, { listing });
+    }
+
+    if (req.method === 'DELETE') {
+      const result = await db.deleteHostListing(user.id, listingId);
+      return sendJson(res, 200, result);
+    }
+  }
+
   return false;
 }

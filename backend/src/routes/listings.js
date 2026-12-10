@@ -8,7 +8,7 @@ import {
   SERVICE_SECTIONS,
 } from '../data/catalog.js';
 import { FOOTER_INSPIRATION_TABS, SUGGESTED_DESTINATIONS } from '../data/destinations.js';
-import { requireAuth } from '../middleware/auth.js';
+import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
 
 function mergeListingReviews(listing, customReviewsMap) {
@@ -125,6 +125,32 @@ export async function handleListingRoutes(req, res, url, db) {
 
     const updated = mergeListingReviews(target, { [listingId]: customReviews });
     return sendJson(res, 201, { listing: updated });
+  }
+
+  const reportMatch = pathname.match(/^\/api\/listings\/([^/]+)\/report$/);
+  if (req.method === 'POST' && reportMatch) {
+    const listingId = decodeURIComponent(reportMatch[1]);
+    const customListings = await db.getCustomListings();
+    const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    if (!target) {
+      return sendError(res, 404, 'Listing not found.');
+    }
+
+    const user = await optionalAuth(req, db);
+    const body = await readJsonBody(req);
+    const reason = String(body.reason || '').trim();
+    const details = String(body.details || '').trim();
+    if (reason.length < 3) {
+      return sendError(res, 400, 'Please select a reason for reporting this listing.');
+    }
+
+    const report = await db.addReport({
+      listingId,
+      reason,
+      details,
+      reporterId: user?.id || null,
+    });
+    return sendJson(res, 201, { report });
   }
 
   const singleMatch = pathname.match(/^\/api\/listings\/([^/]+)$/);

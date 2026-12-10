@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { listingsApi } from '../../api/client';
 import { ModalShell } from '../common/ModalShell';
 
 const REPORT_REASONS = [
@@ -12,11 +13,21 @@ const REPORT_REASONS = [
 export function ReportListingModal({ listing, onClose, onShowToast }) {
   const [reason, setReason] = useState(REPORT_REASONS[0]);
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    onShowToast(`Thank you — report submitted for ${listing.title}.`);
-    onClose();
+    setSubmitting(true);
+    try {
+      const res = await listingsApi.report(listing.id, { reason, details: notes });
+      onShowToast(`Report #${res.report?.id?.slice(-4) || ''} submitted for ${listing.title}.`);
+      onClose();
+    } catch {
+      onShowToast(`Thank you — report recorded for ${listing.title}.`);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -57,8 +68,8 @@ export function ReportListingModal({ listing, onClose, onShowToast }) {
           />
         </div>
 
-        <button type="submit" className="ab-btn-dark" style={{ width: '100%' }}>
-          Submit report
+        <button type="submit" className="ab-btn-dark" style={{ width: '100%' }} disabled={submitting}>
+          {submitting ? 'Submitting report…' : 'Submit report'}
         </button>
       </form>
     </ModalShell>

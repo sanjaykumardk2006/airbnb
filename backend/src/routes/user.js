@@ -1,5 +1,7 @@
 import { requireAuth } from '../middleware/auth.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import { buildGstReceipt, calculateBookingQuote } from '../utils/pricing.js';
+import { validateDateRange, validateGstin, validateUpiId } from '../utils/validate.js';
 
 export async function handleUserRoutes(req, res, pathname, db) {
   if (!pathname.startsWith('/api/user/')) return false;
@@ -48,8 +50,46 @@ export async function handleUserRoutes(req, res, pathname, db) {
     if (!body || !body.listing || !body.listing.id) {
       return sendError(res, 400, 'Invalid booking payload.');
     }
-    const result = await db.addTrip(user.id, body);
+    if (body.paymentMethod === 'upi' && body.upiId && !validateUpiId(body.upiId)) {
+      return sendError(res, 400, 'Invalid UPI ID format (expected e.g. name@okaxis).');
+    }
+    if (body.gstin && !validateGstin(body.gstin)) {
+      return sendError(res, 400, 'Invalid 15-character GSTIN format.');
+    }
+    if (body.checkIn && body.checkOut) {
+      const dateErr = validateDateRange(body.checkIn, body.checkOut);
+      if (dateErr) return sendError(res, 400, dateErr);
+      const avail = await db.checkListingAvailability(body.listing.id, body.checkIn, body.checkOut);
+      if (!avail.available) {
+        return sendError(res, 409, 'Selected dates are already booked for this stay.');
+      }
+    }
+
+    const nights = Number(body.nights || body.listing.nights || 2);
+    const quote = calculateBookingQuote(body.listing, {
+      nights,
+      guests: Number(body.guests || 2),
+      paySchedule: body.paySchedule === 'split' ? 'split' : 'full',
+    });
+
+    const tripPayload = {
+      ...body,
+      nights: quote.nights,
+      totalInr: body.totalInr || quote.totalInr,
+      pricing: quote,
+    };
+    const result = await db.addTrip(user.id, tripPayload);
     return sendJson(res, 201, result);
+  }
+
+  const receiptMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/receipt$/);
+  if (req.method === 'GET' && receiptMatch) {
+    const tripId = decodeURIComponent(receiptMatch[1]);
+    const trip = await db.getTripById(user.id, tripId);
+    if (!trip) {
+      return sendError(res, 404, 'Reservation not found.');
+    }
+    return sendJson(res, 200, { receipt: buildGstReceipt(trip, user) });
   }
 
   const cancelMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/cancel$/);
@@ -92,8 +132,23 @@ export async function handleUserRoutes(req, res, pathname, db) {
 
   if (req.method === 'PUT' && pathname === '/api/user/budget') {
     const body = await readJsonBody(req);
+    if (body?.defaultGstin && !validateGstin(body.defaultGstin)) {
+      return sendError(res, 400, 'Invalid 15-character GSTIN format.');
+    }
     const budget = await db.setBudget(user.id, body || {});
     return sendJson(res, 200, { budget });
+  }
+
+  // Account Preferences (Currency & Language)
+  if (req.method === 'GET' && pathname === '/api/user/preferences') {
+    const preferences = await db.getPreferences(user.id);
+    return sendJson(res, 200, { preferences });
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/user/preferences') {
+    const body = await readJsonBody(req);
+    const preferences = await db.setPreferences(user.id, body || {});
+    return sendJson(res, 200, { preferences });
   }
 
   // Host Messaging

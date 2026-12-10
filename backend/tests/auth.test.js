@@ -21,6 +21,7 @@ describe('Airbnb India Auth & User API', () => {
   });
 
   after(async () => {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(tempDir, { recursive: true, force: true });
   });

@@ -99,6 +99,45 @@ export const listingsApi = {
   getDestinations() {
     return request('/api/destinations', { method: 'GET' });
   },
+  report(id, payload) {
+    return request(`/api/listings/${encodeURIComponent(id)}/report`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  checkAvailability(id, { checkIn, checkOut } = {}) {
+    const qs = new URLSearchParams();
+    if (checkIn) qs.set('checkIn', checkIn);
+    if (checkOut) qs.set('checkOut', checkOut);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/listings/${encodeURIComponent(id)}/availability${suffix}`, {
+      method: 'GET',
+    });
+  },
+};
+
+export const bookingsApi = {
+  quote(payload) {
+    return request('/api/bookings/quote', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const supportApi = {
+  getTopics() {
+    return request('/api/support/topics', { method: 'GET' });
+  },
+  getTickets() {
+    return request('/api/support/tickets', { method: 'GET' });
+  },
+  createTicket(payload) {
+    return request('/api/support/tickets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 export const hostApi = {
@@ -111,6 +150,23 @@ export const hostApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  getMyListings() {
+    return request('/api/host/listings', { method: 'GET' });
+  },
+  updateListing(id, payload) {
+    return request(`/api/host/listings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  deleteListing(id) {
+    return request(`/api/host/listings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+  getEarnings() {
+    return request('/api/host/earnings', { method: 'GET' });
   },
 };
 
@@ -163,6 +219,20 @@ export const userApi = {
     return request('/api/user/messages', {
       method: 'POST',
       body: JSON.stringify({ listing, text }),
+    });
+  },
+  getReceipt(tripId) {
+    return request(`/api/user/trips/${encodeURIComponent(tripId)}/receipt`, {
+      method: 'GET',
+    });
+  },
+  getPreferences() {
+    return request('/api/user/preferences', { method: 'GET' });
+  },
+  savePreferences(preferences) {
+    return request('/api/user/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(preferences),
     });
   },
 };

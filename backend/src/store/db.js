@@ -29,6 +29,11 @@ const DEFAULT_BUDGET = {
   alertThresholdPct: 85,
 };
 
+const DEFAULT_PREFERENCES = {
+  currency: 'INR',
+  language: 'en-IN',
+};
+
 const DEFAULT_COLLECTIONS = [
   { id: 'col-goa', name: 'Goa December', listingIds: ['goa-1'] },
   { id: 'col-blr', name: 'Bengaluru Workcations', listingIds: ['blr-1'] },
@@ -58,41 +63,73 @@ function buildInitialNotifications(name) {
 }
 
 export class JsonDatabase {
-  constructor(filePath) {
+  constructor(filePath, { storageMode = 'json' } = {}) {
     this.filePath = filePath;
+    this.storageMode = storageMode === 'memory' ? 'memory' : 'json';
+    this.memoryData = null;
     this.writeQueue = Promise.resolve();
     this.initialized = false;
   }
 
+  async buildSeedData() {
+    const demoHash = await hashPassword('Airbnb@2026');
+    return {
+      users: [
+        {
+          id: 'usr_demo_india',
+          name: 'Aarav Mehta',
+          email: 'demo@airbnb.co.in',
+          phone: '+919876543210',
+          contact: 'demo@airbnb.co.in',
+          passwordHash: demoHash,
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+      wishlists: { usr_demo_india: ['blr-1', 'goa-1'] },
+      collections: { usr_demo_india: DEFAULT_COLLECTIONS },
+      trips: { usr_demo_india: [] },
+      notifications: { usr_demo_india: buildInitialNotifications('Aarav') },
+      budgets: { usr_demo_india: { ...DEFAULT_BUDGET } },
+      preferences: { usr_demo_india: { ...DEFAULT_PREFERENCES } },
+      messages: { usr_demo_india: {} },
+      customListings: [],
+      customReviews: {},
+      reports: [],
+      supportTickets: [],
+      revokedTokens: [],
+    };
+  }
+
+  normalizeData(parsed) {
+    parsed.wishlists ||= {};
+    parsed.collections ||= {};
+    parsed.trips ||= {};
+    parsed.notifications ||= {};
+    parsed.budgets ||= {};
+    parsed.preferences ||= {};
+    parsed.messages ||= {};
+    parsed.customListings ||= [];
+    parsed.customReviews ||= {};
+    parsed.reports ||= [];
+    parsed.supportTickets ||= [];
+    parsed.revokedTokens ||= [];
+    return parsed;
+  }
+
   async ensureInitialized() {
     if (this.initialized) return;
+    if (this.storageMode === 'memory') {
+      if (!this.memoryData) {
+        this.memoryData = await this.buildSeedData();
+      }
+      this.initialized = true;
+      return;
+    }
     await fs.mkdir(path.dirname(this.filePath), { recursive: true });
     try {
       await fs.access(this.filePath);
     } catch {
-      const demoHash = await hashPassword('Airbnb@2026');
-      const seed = {
-        users: [
-          {
-            id: 'usr_demo_india',
-            name: 'Aarav Mehta',
-            email: 'demo@airbnb.co.in',
-            phone: '+919876543210',
-            contact: 'demo@airbnb.co.in',
-            passwordHash: demoHash,
-            createdAt: '2026-12-01T10:00:00.000Z',
-          },
-        ],
-        wishlists: { usr_demo_india: ['blr-1', 'goa-1'] },
-        collections: { usr_demo_india: DEFAULT_COLLECTIONS },
-        trips: { usr_demo_india: [] },
-        notifications: { usr_demo_india: buildInitialNotifications('Aarav') },
-        budgets: { usr_demo_india: { ...DEFAULT_BUDGET } },
-        messages: { usr_demo_india: {} },
-        customListings: [],
-        customReviews: {},
-        revokedTokens: [],
-      };
+      const seed = await this.buildSeedData();
       await fs.writeFile(this.filePath, JSON.stringify(seed, null, 2), 'utf8');
     }
     this.initialized = true;
@@ -100,24 +137,21 @@ export class JsonDatabase {
 
   async read() {
     await this.ensureInitialized();
+    if (this.storageMode === 'memory') {
+      return this.normalizeData(structuredClone(this.memoryData));
+    }
     const raw = await fs.readFile(this.filePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    parsed.wishlists ||= {};
-    parsed.collections ||= {};
-    parsed.trips ||= {};
-    parsed.notifications ||= {};
-    parsed.budgets ||= {};
-    parsed.messages ||= {};
-    parsed.customListings ||= [];
-    parsed.customReviews ||= {};
-    parsed.revokedTokens ||= [];
-    return parsed;
+    return this.normalizeData(JSON.parse(raw));
   }
 
   mutate(fn) {
     const task = this.writeQueue.then(async () => {
       const data = await this.read();
       const result = await fn(data);
+      if (this.storageMode === 'memory') {
+        this.memoryData = data;
+        return result;
+      }
       const tmpPath = `${this.filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
       await fs.rename(tmpPath, this.filePath);
@@ -195,6 +229,7 @@ export class JsonDatabase {
       data.trips[user.id] = [];
       data.notifications[user.id] = buildInitialNotifications(user.name.split(' ')[0]);
       data.budgets[user.id] = { ...DEFAULT_BUDGET };
+      data.preferences[user.id] = { ...DEFAULT_PREFERENCES };
       data.messages[user.id] = {};
       return sanitizeUser(user);
     });
@@ -269,6 +304,7 @@ export class JsonDatabase {
       trips: data.trips[userId] || [],
       notifications: data.notifications[userId] || [],
       budget: data.budgets[userId] || { ...DEFAULT_BUDGET },
+      preferences: data.preferences[userId] || { ...DEFAULT_PREFERENCES },
       messages: data.messages[userId] || {},
     };
   }
@@ -526,5 +562,201 @@ export class JsonDatabase {
       data.customReviews[listingId].unshift(created);
       return data.customReviews[listingId];
     });
+  }
+
+  async getPreferences(userId) {
+    const data = await this.read();
+    return data.preferences[userId] || { ...DEFAULT_PREFERENCES };
+  }
+
+  async setPreferences(userId, patch) {
+    return this.mutate((data) => {
+      const current = data.preferences[userId] || { ...DEFAULT_PREFERENCES };
+      const currency = ['INR', 'USD', 'EUR', 'GBP'].includes(patch.currency)
+        ? patch.currency
+        : current.currency;
+      const language = ['en-IN', 'en-US', 'hi-IN'].includes(patch.language)
+        ? patch.language
+        : current.language;
+      const next = { currency, language, updatedAt: new Date().toISOString() };
+      data.preferences[userId] = next;
+      return next;
+    });
+  }
+
+  async checkListingAvailability(listingId, checkIn, checkOut) {
+    const data = await this.read();
+    const bookedRanges = [];
+    for (const userTrips of Object.values(data.trips || {})) {
+      for (const t of userTrips || []) {
+        if (t.status === 'cancelled') continue;
+        if (t.listing?.id === listingId && t.checkIn && t.checkOut) {
+          bookedRanges.push({ checkIn: t.checkIn, checkOut: t.checkOut, tripId: t.id });
+        }
+      }
+    }
+    if (!checkIn || !checkOut) {
+      return { available: true, bookedRanges };
+    }
+    const startA = new Date(checkIn).getTime();
+    const endA = new Date(checkOut).getTime();
+    const conflict = bookedRanges.find((r) => {
+      const startB = new Date(r.checkIn).getTime();
+      const endB = new Date(r.checkOut).getTime();
+      return Number.isFinite(startA) && Number.isFinite(endA) && startA < endB && startB < endA;
+    });
+    return {
+      available: !conflict,
+      conflict: conflict || null,
+      bookedRanges,
+    };
+  }
+
+  async getTripById(userId, tripId) {
+    const data = await this.read();
+    const list = data.trips[userId] || [];
+    return list.find((t) => t.id === tripId) || null;
+  }
+
+  async addReport(report) {
+    return this.mutate((data) => {
+      const entry = {
+        id: `rep_${crypto.randomUUID().slice(0, 8)}`,
+        listingId: report.listingId,
+        reason: report.reason,
+        details: report.details || '',
+        reporterId: report.reporterId || null,
+        status: 'received',
+        createdAt: new Date().toISOString(),
+      };
+      data.reports.unshift(entry);
+      return entry;
+    });
+  }
+
+  async getReports(userId) {
+    const data = await this.read();
+    if (!userId) return data.reports || [];
+    return (data.reports || []).filter((r) => r.reporterId === userId);
+  }
+
+  async addSupportTicket(userId, ticket) {
+    return this.mutate((data) => {
+      const entry = {
+        id: `sup_${crypto.randomUUID().slice(0, 8)}`,
+        userId: userId || null,
+        topic: ticket.topic,
+        subject: ticket.subject,
+        description: ticket.description,
+        contactEmail: ticket.contactEmail || '',
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      };
+      data.supportTickets.unshift(entry);
+      if (userId) {
+        if (!Array.isArray(data.notifications[userId])) {
+          data.notifications[userId] = [];
+        }
+        data.notifications[userId].unshift({
+          id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+          type: 'security',
+          title: `AirCover Support ticket #${entry.id.slice(-4).toUpperCase()}`,
+          body: `We received "${entry.subject}". An Airbnb India specialist replies within 2 hours.`,
+          read: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      return entry;
+    });
+  }
+
+  async getSupportTickets(userId) {
+    const data = await this.read();
+    if (!userId) return [];
+    return (data.supportTickets || []).filter((t) => t.userId === userId);
+  }
+
+  async getHostListings(userId) {
+    const data = await this.read();
+    return (data.customListings || []).filter((l) => l.ownerId === userId);
+  }
+
+  async updateHostListing(userId, listingId, patch) {
+    return this.mutate((data) => {
+      const idx = (data.customListings || []).findIndex((l) => l.id === listingId);
+      if (idx === -1) {
+        const err = new Error('Hosted listing not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (data.customListings[idx].ownerId !== userId) {
+        const err = new Error('You do not have permission to edit this listing.');
+        err.statusCode = 403;
+        throw err;
+      }
+      const allowed = {};
+      if (typeof patch.title === 'string' && patch.title.trim()) allowed.title = patch.title.trim();
+      if (typeof patch.description === 'string') allowed.description = patch.description.trim();
+      if (patch.pricePerNight !== undefined) {
+        const price = Number(patch.pricePerNight);
+        if (Number.isFinite(price) && price >= 500) allowed.pricePerNight = Math.round(price);
+      }
+      if (typeof patch.instantBook === 'boolean') allowed.instantBook = patch.instantBook;
+      if (typeof patch.status === 'string') allowed.status = patch.status;
+      data.customListings[idx] = {
+        ...data.customListings[idx],
+        ...allowed,
+        updatedAt: new Date().toISOString(),
+      };
+      return data.customListings[idx];
+    });
+  }
+
+  async deleteHostListing(userId, listingId) {
+    return this.mutate((data) => {
+      const target = (data.customListings || []).find((l) => l.id === listingId);
+      if (!target) {
+        const err = new Error('Hosted listing not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (target.ownerId !== userId) {
+        const err = new Error('You do not have permission to delete this listing.');
+        err.statusCode = 403;
+        throw err;
+      }
+      data.customListings = data.customListings.filter((l) => l.id !== listingId);
+      return { deletedId: listingId };
+    });
+  }
+
+  async getHostEarnings(userId) {
+    const data = await this.read();
+    const myListings = (data.customListings || []).filter((l) => l.ownerId === userId);
+    const myIds = new Set(myListings.map((l) => l.id));
+    let grossInr = 0;
+    let bookingsCount = 0;
+    let nightsBooked = 0;
+    for (const userTrips of Object.values(data.trips || {})) {
+      for (const t of userTrips || []) {
+        if (t.status === 'cancelled') continue;
+        if (myIds.has(t.listing?.id)) {
+          grossInr += Number(t.totalInr || 0);
+          bookingsCount += 1;
+          nightsBooked += Number(t.nights || 0);
+        }
+      }
+    }
+    const hostServiceFeeInr = Math.round(grossInr * 0.03);
+    const netPayoutInr = Math.max(0, grossInr - hostServiceFeeInr);
+    return {
+      listingsCount: myListings.length,
+      bookingsCount,
+      nightsBooked,
+      grossInr,
+      hostServiceFeeInr,
+      netPayoutInr,
+      currency: 'INR',
+    };
   }
 }
