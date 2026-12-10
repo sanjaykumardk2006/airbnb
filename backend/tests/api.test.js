@@ -55,10 +55,10 @@ describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
     assert.equal(quoteRes.status, 200);
     const quoteData = await quoteRes.json();
     assert.equal(quoteData.quote.nights, 7);
-    assert.ok(quoteData.quote.weeklyDiscountInr > 0);
+    assert.ok(quoteData.quote.discountInr > 0);
     assert.ok(quoteData.quote.gstInr > 0);
     assert.equal(
-      quoteData.quote.dueNowInr + quoteData.quote.dueLaterInr,
+      quoteData.quote.dueNowInr + quoteData.quote.balanceLaterInr,
       quoteData.quote.totalInr
     );
     assert.equal(quoteData.availability.available, true);
@@ -110,7 +110,7 @@ describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
     const { receipt } = await receiptRes.json();
     assert.equal(receipt.sacCode, '996311');
     assert.ok(receipt.invoiceNumber.startsWith('INV-IN-'));
-    assert.equal(receipt.customerGstin, '29ABCDE1234F1Z5');
+    assert.equal(receipt.recipient.gstin, '29ABCDE1234F1Z5');
   });
 
   it('supports listing reports, support topics/tickets, and user preferences sync', async () => {

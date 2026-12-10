@@ -74,7 +74,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
 
   if (req.method === 'GET' && pathname === '/api/auth/me') {
     const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return;
+    if (!userRecord) return true;
     const resources = await db.getUserResources(userRecord.id);
     return sendJson(res, 200, {
       user: sanitizeUser(userRecord),
@@ -84,7 +84,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
 
   if (req.method === 'PATCH' && pathname === '/api/auth/profile') {
     const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return;
+    if (!userRecord) return true;
     const body = await readJsonBody(req);
     const name = body.name !== undefined ? String(body.name).trim() : undefined;
     const email = body.email !== undefined ? normalizeEmail(body.email) : undefined;
@@ -106,7 +106,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
 
   if (req.method === 'POST' && pathname === '/api/auth/change-password') {
     const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return;
+    if (!userRecord) return true;
     const body = await readJsonBody(req);
     const currentPassword = String(body.currentPassword || '');
     const newPassword = String(body.newPassword || '');

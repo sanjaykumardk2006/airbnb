@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getStoredToken, hostApi } from '../../api/client';
 import { formatMoney } from '../../utils/currency';
 import { CloseIcon } from '../icons/AirbnbIcons';
@@ -20,15 +20,49 @@ export function BecomeHostModal({
   onClose,
   onShowToast,
 }) {
-  const [step, setStep] = useState('estimate'); // 'estimate' | 'publish'
+  const [step, setStep] = useState('estimate'); // 'estimate' | 'publish' | 'manage'
   const [city, setCity] = useState('Bengaluru');
   const [nightsPerMonth, setNightsPerMonth] = useState(12);
   const [spaceType, setSpaceType] = useState('Entire place');
+  const [serverEst, setServerEst] = useState(null);
+  const [myListings, setMyListings] = useState([]);
+  const [earnings, setEarnings] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    hostApi
+      .estimate({ city, nights: nightsPerMonth, spaceType })
+      .then((res) => {
+        if (!cancelled && res.nightlyInr) {
+          setServerEst(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [city, nightsPerMonth, spaceType]);
+
+  useEffect(() => {
+    if (!currentUser || !getStoredToken()) return undefined;
+    let cancelled = false;
+    Promise.all([hostApi.getMyListings(), hostApi.getEarnings()])
+      .then(([listRes, earnRes]) => {
+        if (cancelled) return;
+        setMyListings(listRes.listings || []);
+        setEarnings(earnRes.earnings || null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
 
   const baseRate = CITY_RATES[city] || 4500;
   const multiplier = spaceType === 'Entire place' ? 1 : 0.58;
-  const nightly = Math.round(baseRate * multiplier);
-  const monthlyEstimate = nightly * nightsPerMonth;
+  const fallbackNightly = Math.round(baseRate * multiplier);
+  const nightly = serverEst?.nightlyInr || fallbackNightly;
+  const monthlyEstimate = serverEst?.monthlyEstimateInr || nightly * nightsPerMonth;
 
   const [title, setTitle] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
@@ -72,6 +106,16 @@ export function BecomeHostModal({
     }
   }
 
+  async function handleDeleteListing(listingId) {
+    try {
+      await hostApi.deleteListing(listingId);
+      setMyListings((prev) => prev.filter((item) => item.id !== listingId));
+      onShowToast('Listing removed from Airbnb India');
+    } catch (err) {
+      onShowToast(err.message || 'Could not remove listing');
+    }
+  }
+
   return (
     <div className="ab-modal-backdrop" role="dialog" aria-modal="true" aria-label="Airbnb your home">
       <div className="ab-modal-card ab-host-card">
@@ -79,11 +123,66 @@ export function BecomeHostModal({
           <button type="button" className="ab-modal-close" onClick={onClose} aria-label="Close">
             <CloseIcon size={16} />
           </button>
-          <h2>{step === 'estimate' ? 'Airbnb your home' : 'Publish your place'}</h2>
+          <h2>
+            {step === 'estimate'
+              ? 'Airbnb your home'
+              : step === 'manage'
+              ? 'Your hosted listings'
+              : 'Publish your place'}
+          </h2>
           <span style={{ width: 32 }} />
         </div>
 
-        {step === 'estimate' ? (
+        {step === 'manage' ? (
+          <div className="ab-modal-scroll">
+            {earnings && (
+              <div className="ab-help-banner" style={{ marginBottom: 14 }}>
+                <div>
+                  <strong>Host Earnings Summary</strong>
+                  <div>
+                    {earnings.listingsCount} active listing{earnings.listingsCount === 1 ? '' : 's'} ·{' '}
+                    {earnings.bookingsCount} bookings · Net payout {formatMoney(earnings.netPayoutInr, currency)}
+                  </div>
+                </div>
+              </div>
+            )}
+            {myListings.length === 0 ? (
+              <p className="ab-filter-sub">You haven&apos;t published any homes yet.</p>
+            ) : (
+              <div className="ab-help-topics">
+                {myListings.map((item) => (
+                  <div
+                    key={item.id}
+                    className="ab-help-topic"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+                  >
+                    <div>
+                      <strong>{item.title}</strong>
+                      <p>
+                        {item.city} · {formatMoney(item.pricePerNight, currency)} / night
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="ab-btn-outline"
+                      onClick={() => handleDeleteListing(item.id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="ab-btn-outline"
+              style={{ marginTop: 14, width: '100%' }}
+              onClick={() => setStep('estimate')}
+            >
+              Back to estimator
+            </button>
+          </div>
+        ) : step === 'estimate' ? (
           <div className="ab-host-body">
             <div className="ab-host-kicker">Airbnb it.</div>
             <div className="ab-host-sub">You could earn</div>
@@ -142,6 +241,16 @@ export function BecomeHostModal({
             >
               Airbnb Setup
             </button>
+            {currentUser && (
+              <button
+                type="button"
+                className="ab-btn-outline"
+                style={{ width: '100%', marginTop: 10 }}
+                onClick={() => setStep('manage')}
+              >
+                Manage my listings ({myListings.length})
+              </button>
+            )}
           </div>
         ) : (
           <form className="ab-modal-scroll" onSubmit={handlePublish}>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getStoredToken, userApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { LocaleContext } from './contextObjects';
 
@@ -22,6 +23,9 @@ export function LocaleProvider({ children }) {
       localStorage.setItem('ab_language', JSON.stringify(language));
     } catch {
       // Ignore quota errors
+    }
+    if (getStoredToken()) {
+      userApi.savePreferences({ currency, language }).catch(() => {});
     }
   }, [currency, language]);
 

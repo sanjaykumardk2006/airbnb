@@ -1,5 +1,5 @@
 export function calculateBookingQuote(listing, { nights = 2, guests = 2, paySchedule = 'full' } = {}) {
-  const isStay = listing.pillar === 'homes';
+  const isStay = !listing.pillar || listing.pillar === 'homes';
   const safeNights = isStay ? Math.max(1, Math.min(90, Math.round(Number(nights) || 2))) : 1;
   const safeGuests = Math.max(1, Math.min(listing.guests || 16, Math.round(Number(guests) || 1)));
 
@@ -18,7 +18,8 @@ export function calculateBookingQuote(listing, { nights = 2, guests = 2, paySche
   const sgstInr = gstInr - cgstInr;
   const totalInr = discountedSubtotal + cleaningFeeInr + serviceFeeInr + gstInr;
 
-  const dueNowInr = paySchedule === 'part' ? Math.round(totalInr * 0.5) : totalInr;
+  const isSplit = paySchedule === 'part' || paySchedule === 'split';
+  const dueNowInr = isSplit ? Math.round(totalInr * 0.5) : totalInr;
   const balanceLaterInr = Math.max(0, totalInr - dueNowInr);
 
   return {
@@ -61,7 +62,7 @@ export function buildGstReceipt(trip, user) {
     recipient: {
       name: user?.name || 'Guest',
       contact: user?.contact || '',
-      gstin: trip.gstNumber || null,
+      gstin: trip.gstNumber || trip.gstin || null,
     },
     reservation: {
       confirmationCode: trip.confirmationCode,

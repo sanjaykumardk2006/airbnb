@@ -16,11 +16,12 @@ export function sendJson(res, statusCode, data) {
     'Content-Length': Buffer.byteLength(body),
   });
   res.end(body);
+  return true;
 }
 
 export function sendError(res, statusCode, message, details = null) {
   const payload = details ? { error: message, details } : { error: message };
-  sendJson(res, statusCode, payload);
+  return sendJson(res, statusCode, payload);
 }
 
 export async function readJsonBody(req, maxBytes = 1024 * 64) {

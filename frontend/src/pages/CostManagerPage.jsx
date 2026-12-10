@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { getStoredToken, userApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { MinusIcon, PlusIcon } from '../components/icons/AirbnbIcons';
 
@@ -70,7 +71,40 @@ export function CostManagerPage({
     onShowToast('Travel budget & GST preferences saved');
   }
 
-  function copyReceipt(trip) {
+  async function copyReceipt(trip) {
+    if (getStoredToken()) {
+      try {
+        const { receipt } = await userApi.getReceipt(trip.id);
+        if (receipt && receipt.amounts && receipt.reservation) {
+          const amt = receipt.amounts;
+          const resv = receipt.reservation;
+          const serverLines = [
+            `Airbnb India GST Tax Invoice (${receipt.invoiceNumber})`,
+            `SAC Code: ${receipt.sacCode} | Confirmation: ${resv.confirmationCode}`,
+            `Property: ${resv.listingTitle} (${resv.city})`,
+            `Nights: ${resv.nights} | Guests: ${resv.guests} | Status: ${resv.status}`,
+            `Base + Fees Subtotal: ${formatMoney(
+              amt.baseSubtotalInr - amt.discountInr + amt.cleaningFeeInr + amt.serviceFeeInr,
+              currency
+            )}`,
+            `CGST (6%): ${formatMoney(amt.cgstInr, currency)} | SGST (6%): ${formatMoney(
+              amt.sgstInr,
+              currency
+            )}`,
+            `Total Paid / Due: ${formatMoney(amt.totalInr, currency)}`,
+            receipt.recipient?.gstin
+              ? `Customer GSTIN: ${receipt.recipient.gstin}`
+              : 'B2C Personal Stay Receipt',
+          ].join('\n');
+          navigator.clipboard?.writeText(serverLines).catch(() => {});
+          onShowToast(`Copied GST Invoice ${receipt.invoiceNumber}`);
+          return;
+        }
+      } catch {
+        // Fallback to local summary if offline or demo guest trip
+      }
+    }
+
     const lines = [
       `Airbnb India Tax & Cost Summary (${trip.confirmationCode})`,
       `Listing: ${trip.listing.fullTitle || trip.listing.title} (${trip.listing.city})`,

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { bookingsApi } from '../../api/client';
 import { formatMoney } from '../../utils/currency';
 import { createConfirmationCode, createId } from '../../utils/ids';
 import { SmartImage } from '../common/SmartImage';
@@ -18,9 +19,34 @@ export function CheckoutModal({
   const [gstNumber, setGstNumber] = useState(defaultGstin);
   const [bankName, setBankName] = useState('HDFC Bank');
   const [isConfirmed, setIsConfirmed] = useState(false);
+  const [serverQuote, setServerQuote] = useState(null);
 
   const { listing, nights, guests, totalInr, checkInLabel, checkOutLabel } = bookingDraft;
-  const dueNowInr = paySchedule === 'part' ? Math.round(totalInr * 0.5) : totalInr;
+
+  useEffect(() => {
+    let cancelled = false;
+    bookingsApi
+      .quote({
+        listingId: listing.id,
+        listing,
+        nights,
+        guests,
+        paySchedule: paySchedule === 'part' ? 'split' : 'full',
+      })
+      .then((res) => {
+        if (!cancelled && res.quote) {
+          setServerQuote(res.quote);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [listing, nights, guests, paySchedule]);
+
+  const effectiveTotalInr = serverQuote?.totalInr ?? totalInr;
+  const dueNowInr =
+    serverQuote?.dueNowInr ?? (paySchedule === 'part' ? Math.round(effectiveTotalInr * 0.5) : effectiveTotalInr);
 
   function handleConfirm(e) {
     e.preventDefault();
@@ -31,9 +57,13 @@ export function CheckoutModal({
       checkInLabel,
       checkOutLabel,
       guests,
-      totalInr,
+      totalInr: effectiveTotalInr,
       paidNowInr: dueNowInr,
       payMethod,
+      paymentMethod: payMethod,
+      paySchedule: paySchedule === 'part' ? 'split' : 'full',
+      upiId: payMethod === 'upi' ? upiId.trim() : undefined,
+      gstin: gstNumber.trim() || undefined,
       gstNumber: gstNumber.trim() || null,
       status: 'confirmed',
       bookedAt: new Date().toLocaleDateString('en-IN', {

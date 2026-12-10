@@ -50,19 +50,20 @@ export function createApp({
         req.method === 'POST' &&
         (pathname === '/api/auth/login' || pathname === '/api/auth/signup')
       ) {
-        const blocked = authRateLimiter(req, res);
-        if (blocked) return;
+        const allowed = authRateLimiter(req, res, 'auth');
+        if (!allowed) return;
       }
 
-      if (await handleAuthRoutes(req, res, pathname, db)) return;
-      if (await handleBookingRoutes(req, res, url, db)) return;
-      if (await handleListingRoutes(req, res, url, db)) return;
-      if (await handleHostRoutes(req, res, url, db)) return;
-      if (await handleSupportRoutes(req, res, pathname, db)) return;
-      if (await handleUserRoutes(req, res, pathname, db)) return;
+      if ((await handleAuthRoutes(req, res, pathname, db)) || res.writableEnded) return;
+      if ((await handleBookingRoutes(req, res, url, db)) || res.writableEnded) return;
+      if ((await handleListingRoutes(req, res, url, db)) || res.writableEnded) return;
+      if ((await handleHostRoutes(req, res, url, db)) || res.writableEnded) return;
+      if ((await handleSupportRoutes(req, res, pathname, db)) || res.writableEnded) return;
+      if ((await handleUserRoutes(req, res, pathname, db)) || res.writableEnded) return;
 
       return sendError(res, 404, `Route not found: ${req.method} ${pathname}`);
     } catch (err) {
+      if (res.writableEnded) return;
       const status = err.statusCode || 500;
       return sendError(res, status, err.message || 'Internal server error');
     }

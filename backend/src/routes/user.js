@@ -57,8 +57,8 @@ export async function handleUserRoutes(req, res, pathname, db) {
       return sendError(res, 400, 'Invalid 15-character GSTIN format.');
     }
     if (body.checkIn && body.checkOut) {
-      const dateErr = validateDateRange(body.checkIn, body.checkOut);
-      if (dateErr) return sendError(res, 400, dateErr);
+      const dateCheck = validateDateRange(body.checkIn, body.checkOut);
+      if (!dateCheck.valid) return sendError(res, 400, dateCheck.error);
       const avail = await db.checkListingAvailability(body.listing.id, body.checkIn, body.checkOut);
       if (!avail.available) {
         return sendError(res, 409, 'Selected dates are already booked for this stay.');

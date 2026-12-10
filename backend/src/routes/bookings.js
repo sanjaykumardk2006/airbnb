@@ -12,8 +12,8 @@ export async function handleBookingRoutes(req, res, url, db) {
     const checkIn = searchParams.get('checkIn') || '';
     const checkOut = searchParams.get('checkOut') || '';
     if (checkIn && checkOut) {
-      const rangeErr = validateDateRange(checkIn, checkOut);
-      if (rangeErr) return sendError(res, 400, rangeErr);
+      const rangeCheck = validateDateRange(checkIn, checkOut);
+      if (!rangeCheck.valid) return sendError(res, 400, rangeCheck.error);
     }
     const availability = await db.checkListingAvailability(listingId, checkIn, checkOut);
     return sendJson(res, 200, { listingId, ...availability });
@@ -34,12 +34,9 @@ export async function handleBookingRoutes(req, res, url, db) {
 
     let nights = Number(body.nights || listing.nights || 2);
     if (body.checkIn && body.checkOut) {
-      const rangeErr = validateDateRange(body.checkIn, body.checkOut);
-      if (rangeErr) return sendError(res, 400, rangeErr);
-      const diffDays = Math.round(
-        (new Date(body.checkOut).getTime() - new Date(body.checkIn).getTime()) / 86400000
-      );
-      if (diffDays > 0) nights = diffDays;
+      const rangeCheck = validateDateRange(body.checkIn, body.checkOut);
+      if (!rangeCheck.valid) return sendError(res, 400, rangeCheck.error);
+      if (rangeCheck.nights > 0) nights = rangeCheck.nights;
     }
 
     const availability = await db.checkListingAvailability(

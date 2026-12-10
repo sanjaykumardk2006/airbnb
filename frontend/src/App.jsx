@@ -631,7 +631,9 @@ function AirbnbShell() {
         />
       )}
 
-      {activeModal === 'help' && <HelpCentreModal onClose={() => setActiveModal(null)} />}
+      {activeModal === 'help' && (
+        <HelpCentreModal onClose={() => setActiveModal(null)} onShowToast={showToast} />
+      )}
 
       {toast && (
         <div className="ab-toast" role="status" aria-live="polite">
