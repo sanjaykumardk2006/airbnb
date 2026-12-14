@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getStoredToken, userApi } from '../api/client';
+import { getStoredToken, paymentsApi, updatesApi, userApi } from '../api/client';
 import { createId } from '../utils/ids';
 import { BookingContext } from './contextObjects';
 
@@ -54,6 +54,7 @@ export function BookingProvider({ children }) {
     readStorage('ab_notifications', DEFAULT_NOTIFICATIONS)
   );
   const [budget, setBudget] = useState(() => readStorage('ab_budget', DEFAULT_BUDGET));
+  const [payments, setPayments] = useState(() => readStorage('ab_payments', []));
 
   useEffect(() => {
     try {
@@ -63,10 +64,11 @@ export function BookingProvider({ children }) {
       localStorage.setItem('ab_messages', JSON.stringify(messagesByHost));
       localStorage.setItem('ab_notifications', JSON.stringify(notifications));
       localStorage.setItem('ab_budget', JSON.stringify(budget));
+      localStorage.setItem('ab_payments', JSON.stringify(payments));
     } catch {
       // Ignore quota errors
     }
-  }, [savedIds, collections, trips, messagesByHost, notifications, budget]);
+  }, [savedIds, collections, trips, messagesByHost, notifications, budget, payments]);
 
   const hydrateFromServer = useCallback((resources) => {
     if (!resources) return;
@@ -76,6 +78,7 @@ export function BookingProvider({ children }) {
     if (Array.isArray(resources.notifications)) setNotifications(resources.notifications);
     if (resources.budget && typeof resources.budget === 'object') setBudget(resources.budget);
     if (resources.messages && typeof resources.messages === 'object') setMessagesByHost(resources.messages);
+    if (Array.isArray(resources.payments)) setPayments(resources.payments);
   }, []);
 
   const toggleSave = useCallback((id, onFeedback) => {
@@ -146,16 +149,37 @@ export function BookingProvider({ children }) {
     return col;
   }, []);
 
-  const confirmTrip = useCallback(async (trip) => {
+  const confirmTrip = useCallback(async (trip, intentPayload = null) => {
     if (getStoredToken()) {
-      const res = await userApi.addTrip(trip);
+      let res;
+      if (intentPayload) {
+        const { intent } = await paymentsApi.createIntent(intentPayload);
+        res = await paymentsApi.confirm({ intentId: intent.id, trip });
+      } else {
+        res = await userApi.addTrip(trip);
+      }
       if (Array.isArray(res.trips)) setTrips(res.trips);
       else setTrips((prev) => [trip, ...prev]);
       if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+      if (Array.isArray(res.payments)) setPayments(res.payments);
       return res;
     }
 
     setTrips((prev) => [trip, ...prev]);
+    setPayments((prev) => [
+      {
+        id: createId('txn'),
+        tripId: trip.id,
+        confirmationCode: trip.confirmationCode,
+        listingTitle: trip.listing?.title || 'Stay',
+        type: 'charge',
+        method: trip.payMethod || 'upi',
+        amountInr: trip.paidNowInr ?? trip.totalInr,
+        status: 'succeeded',
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
     setNotifications((prev) => [
       {
         id: createId('ntf'),
@@ -171,6 +195,50 @@ export function BookingProvider({ children }) {
       ...prev,
     ]);
     return { trips: [trip] };
+  }, []);
+
+  const settleTripBalance = useCallback(async (tripId, paymentDetails = {}) => {
+    if (getStoredToken()) {
+      const res = await paymentsApi.settleBalance(tripId, paymentDetails);
+      if (Array.isArray(res.trips)) setTrips(res.trips);
+      if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+      if (Array.isArray(res.payments)) setPayments(res.payments);
+      return res;
+    }
+
+    let settled = null;
+    setTrips((prev) =>
+      prev.map((t) => {
+        if (t.id === tripId) {
+          settled = {
+            ...t,
+            paidNowInr: t.totalInr,
+            remainingBalanceInr: 0,
+            paymentStatus: 'paid',
+          };
+          return settled;
+        }
+        return t;
+      })
+    );
+    if (settled) {
+      const balanceAmt = Math.max(0, (settled.totalInr || 0) - (settled.paidNowInr || 0));
+      setPayments((prev) => [
+        {
+          id: createId('txn'),
+          tripId,
+          confirmationCode: settled.confirmationCode,
+          listingTitle: settled.listing?.title || 'Stay',
+          type: 'balance_settlement',
+          method: paymentDetails.paymentMethod || 'upi',
+          amountInr: balanceAmt || settled.totalInr,
+          status: 'succeeded',
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
+    return { trip: settled };
   }, []);
 
   const cancelTrip = useCallback((tripId) => {
@@ -208,6 +276,7 @@ export function BookingProvider({ children }) {
         .then((res) => {
           if (Array.isArray(res.trips)) setTrips(res.trips);
           if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+          if (Array.isArray(res.payments)) setPayments(res.payments);
         })
         .catch(() => {});
     }
@@ -326,6 +395,37 @@ export function BookingProvider({ children }) {
     }, 650);
   }, []);
 
+  const refreshUpdates = useCallback(async () => {
+    if (!getStoredToken()) return null;
+    try {
+      const snap = await updatesApi.getSnapshot();
+      hydrateFromServer(snap);
+      return snap;
+    } catch {
+      return null;
+    }
+  }, [hydrateFromServer]);
+
+  const syncPriceUpdates = useCallback(async () => {
+    if (!getStoredToken()) return { added: 0 };
+    const res = await updatesApi.syncAlerts();
+    if (Array.isArray(res.notifications)) {
+      setNotifications(res.notifications);
+    }
+    return res;
+  }, []);
+
+  const refreshMessages = useCallback(async () => {
+    if (!getStoredToken()) return null;
+    try {
+      const res = await updatesApi.getMessages();
+      if (res.messages) setMessagesByHost(res.messages);
+      return res.messages;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const resetSession = useCallback(() => {
     setSavedIds(['blr-1', 'goa-1']);
     setCollections(DEFAULT_COLLECTIONS);
@@ -333,6 +433,7 @@ export function BookingProvider({ children }) {
     setMessagesByHost({});
     setNotifications(DEFAULT_NOTIFICATIONS);
     setBudget(DEFAULT_BUDGET);
+    setPayments([]);
   }, []);
 
   return (
@@ -344,18 +445,23 @@ export function BookingProvider({ children }) {
         messagesByHost,
         notifications,
         budget,
+        payments,
         hydrateFromServer,
         resetSession,
         toggleSave,
         saveToCollection,
         createCollection,
         confirmTrip,
+        settleTripBalance,
         cancelTrip,
         markNotificationRead,
         markAllNotificationsRead,
         deleteNotification,
         updateBudget,
         sendMessageToHost,
+        refreshUpdates,
+        syncPriceUpdates,
+        refreshMessages,
       }}
     >
       {children}

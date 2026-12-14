@@ -236,3 +236,50 @@ export const userApi = {
     });
   },
 };
+
+export const mapApi = {
+  searchBounds(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/map/listings${suffix}`, { method: 'GET' });
+  },
+};
+
+export const paymentsApi = {
+  createIntent(payload) {
+    return request('/api/payments/intent', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  confirm(payload) {
+    return request('/api/payments/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  settleBalance(tripId, payload = {}) {
+    return request(`/api/payments/trips/${encodeURIComponent(tripId)}/settle`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  getHistory() {
+    return request('/api/payments/history', { method: 'GET' });
+  },
+};
+
+export const updatesApi = {
+  getSnapshot() {
+    return request('/api/user/updates', { method: 'GET' });
+  },
+  syncAlerts() {
+    return request('/api/user/updates/sync', { method: 'POST' });
+  },
+  getMessages() {
+    return request('/api/user/messages', { method: 'GET' });
+  },
+};

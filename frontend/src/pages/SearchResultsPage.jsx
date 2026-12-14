@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { mapApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { CloseIcon, ListIcon, MapIcon } from '../components/icons/AirbnbIcons';
 import { ListingCard } from '../components/Discovery/ListingCard';
 import { InteractiveMap } from '../components/Discovery/InteractiveMap';
 
 export function SearchResultsPage({
+  activePillar = 'homes',
   items,
   locationLabel,
   activeCategory,
@@ -23,9 +25,54 @@ export function SearchResultsPage({
   const [mobileShowMap, setMobileShowMap] = useState(false);
   const [sortBy, setSortBy] = useState('relevance');
   const [mapBounds, setMapBounds] = useState(null);
+  const [serverMapState, setServerMapState] = useState(null);
+
+  useEffect(() => {
+    if (!mapBounds) return undefined;
+    let cancelled = false;
+    mapApi
+      .searchBounds({
+        pillar: activePillar,
+        where: locationLabel && locationLabel !== activeCategory ? locationLabel : undefined,
+        category: activeCategory && activeCategory !== 'all' ? activeCategory : undefined,
+        minPrice: filters.minPrice > 1500 ? filters.minPrice : undefined,
+        maxPrice: filters.maxPrice < 20000 ? filters.maxPrice : undefined,
+        propertyType: filters.propertyType !== 'Any type' ? filters.propertyType : undefined,
+        amenities: filters.amenities?.length ? filters.amenities.join(',') : undefined,
+        instantBook: filters.instantBook ? 'true' : undefined,
+        selfCheckIn: filters.selfCheckIn ? 'true' : undefined,
+        allowsPets: filters.allowsPets ? 'true' : undefined,
+        freeCancellation: filters.freeCancellation ? 'true' : undefined,
+        guestFavourite: filters.guestFavouriteOnly ? 'true' : undefined,
+        isLuxeOnly: filters.isLuxeOnly ? 'true' : undefined,
+        sort: sortBy === 'relevance' ? undefined : sortBy,
+        north: mapBounds.north,
+        south: mapBounds.south,
+        east: mapBounds.east,
+        west: mapBounds.west,
+      })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.listings)) {
+          setServerMapState({
+            bounds: mapBounds,
+            listings: res.listings,
+            summary: res.viewportSummary || null,
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mapBounds, activePillar, locationLabel, activeCategory, filters, sortBy]);
+
+  const activeServerMap = mapBounds && serverMapState?.bounds === mapBounds ? serverMapState : null;
 
   const visibleItems = useMemo(() => {
-    const base = mapBounds
+    const base = activeServerMap
+      ? activeServerMap.listings
+      : mapBounds
       ? items.filter((item) => {
           if (!item.coords) return true;
           const { lat, lng } = item.coords;
@@ -43,7 +90,7 @@ export function SearchResultsPage({
     else if (sortBy === 'price_desc') copy.sort((a, b) => b.pricePerNight - a.pricePerNight);
     else if (sortBy === 'rating') copy.sort((a, b) => b.rating - a.rating);
     return copy;
-  }, [items, sortBy, mapBounds]);
+  }, [items, activeServerMap, sortBy, mapBounds]);
 
   const chips = [];
   if (locationLabel && locationLabel !== activeCategory) {
@@ -205,6 +252,7 @@ export function SearchResultsPage({
           onBoundsFilter={(b) => setMapBounds(b)}
           boundsActive={Boolean(mapBounds)}
           onClearBounds={() => setMapBounds(null)}
+          viewportSummary={activeServerMap?.summary || null}
         />
       </div>
 

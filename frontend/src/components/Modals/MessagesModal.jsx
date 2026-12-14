@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ModalShell } from '../common/ModalShell';
 import { SmartImage } from '../common/SmartImage';
 
@@ -7,9 +7,14 @@ export function MessagesModal({
   activeThreadId,
   onSelectThread,
   onSendMessage,
+  onRefreshMessages,
   onClose,
 }) {
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    onRefreshMessages?.();
+  }, [onRefreshMessages]);
   const threadList = Object.values(threads);
   const activeThread =
     threads[activeThreadId] || (threadList.length > 0 ? threadList[0] : null);

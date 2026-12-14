@@ -5,9 +5,11 @@ import { MinusIcon, PlusIcon } from '../components/icons/AirbnbIcons';
 
 export function CostManagerPage({
   trips,
+  payments = [],
   budget,
   currency,
   onUpdateBudget,
+  onSettleBalance,
   onBackExplore,
   onOpenTrips,
   onShowToast,
@@ -296,6 +298,10 @@ export function CostManagerPage({
               {trips.map((trip) => {
                 const perPerson = Math.round((trip.totalInr || 0) / splitPeople);
                 const isCancelled = trip.status === 'cancelled';
+                const remaining = Math.max(
+                  0,
+                  (trip.totalInr || 0) - (trip.paidNowInr ?? trip.totalInr ?? 0)
+                );
                 return (
                   <div key={trip.id} className={`ab-ledger-row ${isCancelled ? 'is-cancelled' : ''}`}>
                     <div>
@@ -306,6 +312,7 @@ export function CostManagerPage({
                       <div className="ab-card-sub">
                         {trip.listing.city} · {trip.nights} night{trip.nights > 1 ? 's' : ''} · Paid{' '}
                         {formatMoney(trip.paidNowInr ?? trip.totalInr, currency)}
+                        {!isCancelled && remaining > 0 && ` · Due ${formatMoney(remaining, currency)}`}
                       </div>
                     </div>
 
@@ -314,18 +321,72 @@ export function CostManagerPage({
                       <span>
                         {formatMoney(perPerson, currency)} / person ({splitPeople})
                       </span>
-                      <button
-                        type="button"
-                        className="ab-reset-link"
-                        style={{ fontSize: 12 }}
-                        onClick={() => copyReceipt(trip)}
-                      >
-                        Copy GST receipt
-                      </button>
+                      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                        {!isCancelled && remaining > 0 && onSettleBalance && (
+                          <button
+                            type="button"
+                            className="ab-reset-link"
+                            style={{ fontSize: 12, fontWeight: 700 }}
+                            onClick={async () => {
+                              try {
+                                await onSettleBalance(trip.id, {
+                                  paymentMethod: trip.payMethod || 'upi',
+                                });
+                                onShowToast('Remaining balance paid!');
+                              } catch (err) {
+                                onShowToast(err.message || 'Payment failed');
+                              }
+                            }}
+                          >
+                            Pay balance
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="ab-reset-link"
+                          style={{ fontSize: 12 }}
+                          onClick={() => copyReceipt(trip)}
+                        >
+                          Copy GST receipt
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {payments.length > 0 && (
+            <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border-hairline)' }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>Payment &amp; refund transactions</h3>
+              <div className="ab-ledger-list">
+                {payments.slice(0, 8).map((txn) => (
+                  <div key={txn.id} className="ab-ledger-row">
+                    <div>
+                      <span className="ab-trip-code">
+                        {txn.type === 'refund'
+                          ? 'Refund'
+                          : txn.type === 'balance_settlement'
+                          ? 'Balance paid'
+                          : 'Charge'}
+                      </span>
+                      <strong>{txn.listingTitle || txn.confirmationCode}</strong>
+                      <div className="ab-card-sub">
+                        {txn.id} · {(txn.method || 'upi').toUpperCase()}
+                        {txn.methodDetail ? ` (${txn.methodDetail})` : ''}
+                      </div>
+                    </div>
+                    <div className="ab-ledger-right tabular-nums">
+                      <strong style={{ color: txn.type === 'refund' ? '#008a05' : undefined }}>
+                        {txn.type === 'refund' ? '+' : '−'}
+                        {formatMoney(txn.amountInr, currency)}
+                      </strong>
+                      <span style={{ textTransform: 'capitalize' }}>{txn.status || 'succeeded'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

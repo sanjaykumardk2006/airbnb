@@ -69,18 +69,23 @@ function AirbnbShell() {
     messagesByHost,
     notifications,
     budget,
+    payments,
     hydrateFromServer,
     resetSession,
     toggleSave,
     saveToCollection,
     createCollection,
     confirmTrip,
+    settleTripBalance,
     cancelTrip,
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
     updateBudget,
     sendMessageToHost,
+    refreshUpdates,
+    syncPriceUpdates,
+    refreshMessages,
   } = useBooking();
   const {
     currentUser,
@@ -398,15 +403,18 @@ function AirbnbShell() {
               cancelTrip(tripId);
               showToast('Reservation cancelled — refund initiated');
             }}
+            onSettleBalance={settleTripBalance}
             onBackExplore={resetToHome}
             onShowToast={showToast}
           />
         ) : activePage === 'cost' ? (
           <CostManagerPage
             trips={trips}
+            payments={payments}
             budget={budget}
             currency={currency}
             onUpdateBudget={updateBudget}
+            onSettleBalance={settleTripBalance}
             onBackExplore={resetToHome}
             onOpenTrips={() => {
               setActivePage('trips');
@@ -416,6 +424,7 @@ function AirbnbShell() {
           />
         ) : isResultsRoute ? (
           <SearchResultsPage
+            activePillar={activePillar}
             items={filteredItems}
             locationLabel={
               searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')
@@ -523,9 +532,9 @@ function AirbnbShell() {
           currency={currency}
           defaultGstin={budget.defaultGstin}
           onClose={() => setBookingDraft(null)}
-          onConfirmBooking={async (newTrip) => {
-            const res = await confirmTrip(newTrip);
-            showToast(`Booking confirmed! Code ${newTrip.confirmationCode}`);
+          onConfirmBooking={async (newTrip, intentPayload) => {
+            const res = await confirmTrip(newTrip, intentPayload);
+            showToast(`Booking & payment confirmed! Code ${newTrip.confirmationCode}`);
             return res;
           }}
         />
@@ -616,6 +625,7 @@ function AirbnbShell() {
           activeThreadId={activeThreadId}
           onSelectThread={setActiveThreadId}
           onSendMessage={sendMessageToHost}
+          onRefreshMessages={refreshMessages}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -627,6 +637,13 @@ function AirbnbShell() {
           onMarkAllRead={markAllNotificationsRead}
           onDelete={deleteNotification}
           onNavigate={handleNotificationNavigate}
+          onRefreshUpdates={refreshUpdates}
+          onSyncUpdates={async () => {
+            const res = await syncPriceUpdates();
+            showToast(
+              res?.added ? 'New live rate alert received!' : 'Your alerts are already up to date'
+            );
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}

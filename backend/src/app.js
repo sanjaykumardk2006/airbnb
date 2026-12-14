@@ -5,7 +5,9 @@ import { handleAuthRoutes } from './routes/auth.js';
 import { handleBookingRoutes } from './routes/bookings.js';
 import { handleListingRoutes } from './routes/listings.js';
 import { handleHostRoutes } from './routes/host.js';
+import { handlePaymentRoutes } from './routes/payments.js';
 import { handleSupportRoutes } from './routes/support.js';
+import { handleUpdateRoutes } from './routes/updates.js';
 import { handleUserRoutes } from './routes/user.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { applySecurityHeaders } from './middleware/security.js';
@@ -56,9 +58,11 @@ export function createApp({
 
       if ((await handleAuthRoutes(req, res, pathname, db)) || res.writableEnded) return;
       if ((await handleBookingRoutes(req, res, url, db)) || res.writableEnded) return;
+      if ((await handlePaymentRoutes(req, res, pathname, db)) || res.writableEnded) return;
       if ((await handleListingRoutes(req, res, url, db)) || res.writableEnded) return;
       if ((await handleHostRoutes(req, res, url, db)) || res.writableEnded) return;
       if ((await handleSupportRoutes(req, res, pathname, db)) || res.writableEnded) return;
+      if ((await handleUpdateRoutes(req, res, pathname, db)) || res.writableEnded) return;
       if ((await handleUserRoutes(req, res, pathname, db)) || res.writableEnded) return;
 
       return sendError(res, 404, `Route not found: ${req.method} ${pathname}`);

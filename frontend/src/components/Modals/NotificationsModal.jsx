@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ModalShell } from '../common/ModalShell';
 import { CloseIcon } from '../icons/AirbnbIcons';
 
@@ -22,9 +22,16 @@ export function NotificationsModal({
   onMarkAllRead,
   onDelete,
   onNavigate,
+  onRefreshUpdates,
+  onSyncUpdates,
   onClose,
 }) {
   const [filter, setFilter] = useState('all'); // 'all' | 'unread' | 'booking' | 'price_drop' | 'message'
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    onRefreshUpdates?.();
+  }, [onRefreshUpdates]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const visible = notifications.filter((n) => {
@@ -33,6 +40,16 @@ export function NotificationsModal({
     return true;
   });
 
+  async function handleSyncClick() {
+    if (!onSyncUpdates) return;
+    setSyncing(true);
+    try {
+      await onSyncUpdates();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <ModalShell
       title={`Notifications${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
@@ -40,9 +57,22 @@ export function NotificationsModal({
       className="ab-saved-card"
       footer={
         <>
-          <span style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-            {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+              {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
+            </span>
+            {onSyncUpdates && (
+              <button
+                type="button"
+                className="ab-reset-link"
+                disabled={syncing}
+                onClick={handleSyncClick}
+                style={{ fontSize: 13 }}
+              >
+                {syncing ? 'Checking…' : 'Check updates'}
+              </button>
+            )}
+          </div>
           <button
             type="button"
             className="ab-clear-all-link"

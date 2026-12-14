@@ -8,6 +8,7 @@ export function TripsPage({
   onSelectListing,
   onMessageHost,
   onCancelTrip,
+  onSettleBalance,
   onBackExplore,
   onShowToast,
 }) {
@@ -93,7 +94,21 @@ export function TripsPage({
 
                   <div className="ab-trip-total tabular-nums">
                     Total paid ({(trip.payMethod || 'upi').toUpperCase()}):{' '}
-                    <strong>{formatMoney(trip.totalInr, currency)}</strong>
+                    <strong>{formatMoney(trip.paidNowInr ?? trip.totalInr, currency)}</strong>
+                    {!isCancelled &&
+                      Math.max(0, (trip.totalInr || 0) - (trip.paidNowInr ?? trip.totalInr ?? 0)) >
+                        0 && (
+                        <span>
+                          {' '}
+                          · Balance due:{' '}
+                          <strong>
+                            {formatMoney(
+                              (trip.totalInr || 0) - (trip.paidNowInr ?? trip.totalInr ?? 0),
+                              currency
+                            )}
+                          </strong>
+                        </span>
+                      )}
                   </div>
 
                   <div className="ab-trip-actions">
@@ -111,6 +126,28 @@ export function TripsPage({
                     >
                       GST invoice
                     </button>
+                    {!isCancelled &&
+                      Math.max(0, (trip.totalInr || 0) - (trip.paidNowInr ?? trip.totalInr ?? 0)) >
+                        0 &&
+                      onSettleBalance && (
+                        <button
+                          type="button"
+                          className="ab-btn-dark"
+                          style={{ padding: '8px 14px', fontSize: 13 }}
+                          onClick={async () => {
+                            try {
+                              await onSettleBalance(trip.id, {
+                                paymentMethod: trip.payMethod || 'upi',
+                              });
+                              onShowToast?.('Remaining balance paid cleanly');
+                            } catch (err) {
+                              onShowToast?.(err.message || 'Unable to settle balance');
+                            }
+                          }}
+                        >
+                          Pay balance
+                        </button>
+                      )}
                     {!isCancelled && (
                       <button
                         type="button"

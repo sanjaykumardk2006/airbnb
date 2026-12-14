@@ -92,6 +92,8 @@ export class JsonDatabase {
       budgets: { usr_demo_india: { ...DEFAULT_BUDGET } },
       preferences: { usr_demo_india: { ...DEFAULT_PREFERENCES } },
       messages: { usr_demo_india: {} },
+      payments: { usr_demo_india: [] },
+      paymentIntents: {},
       customListings: [],
       customReviews: {},
       reports: [],
@@ -108,6 +110,8 @@ export class JsonDatabase {
     parsed.budgets ||= {};
     parsed.preferences ||= {};
     parsed.messages ||= {};
+    parsed.payments ||= {};
+    parsed.paymentIntents ||= {};
     parsed.customListings ||= [];
     parsed.customReviews ||= {};
     parsed.reports ||= [];
@@ -231,6 +235,7 @@ export class JsonDatabase {
       data.budgets[user.id] = { ...DEFAULT_BUDGET };
       data.preferences[user.id] = { ...DEFAULT_PREFERENCES };
       data.messages[user.id] = {};
+      data.payments[user.id] = [];
       return sanitizeUser(user);
     });
   }
@@ -306,6 +311,7 @@ export class JsonDatabase {
       budget: data.budgets[userId] || { ...DEFAULT_BUDGET },
       preferences: data.preferences[userId] || { ...DEFAULT_PREFERENCES },
       messages: data.messages[userId] || {},
+      payments: data.payments[userId] || [],
     };
   }
 
@@ -389,9 +395,28 @@ export class JsonDatabase {
         targetPage: 'trips',
       });
 
+      const refundAmount = Number(target.paidNowInr ?? target.totalInr ?? 0);
+      if (refundAmount > 0) {
+        if (!Array.isArray(data.payments[userId])) {
+          data.payments[userId] = [];
+        }
+        data.payments[userId].unshift({
+          id: `txn_${crypto.randomUUID().slice(0, 10)}`,
+          tripId: target.id,
+          confirmationCode: target.confirmationCode,
+          listingTitle: target.listing?.title || 'Stay',
+          type: 'refund',
+          method: target.payMethod || target.paymentMethod || 'upi',
+          amountInr: refundAmount,
+          status: 'refunded',
+          createdAt: new Date().toISOString(),
+        });
+      }
+
       return {
         trips: data.trips[userId],
         notifications: data.notifications[userId],
+        payments: data.payments[userId] || [],
       };
     });
   }
@@ -758,5 +783,245 @@ export class JsonDatabase {
       netPayoutInr,
       currency: 'INR',
     };
+  }
+
+  async createPaymentIntent(userId, intent) {
+    return this.mutate((data) => {
+      const id = `pi_${crypto.randomUUID().slice(0, 10)}`;
+      const entry = {
+        id,
+        userId,
+        status: 'requires_confirmation',
+        createdAt: new Date().toISOString(),
+        ...intent,
+      };
+      data.paymentIntents[id] = entry;
+      return entry;
+    });
+  }
+
+  async confirmPaymentAndCreateTrip(userId, { intentId, tripPayload }) {
+    return this.mutate((data) => {
+      const intent = intentId ? data.paymentIntents[intentId] : null;
+      if (intentId && (!intent || intent.userId !== userId)) {
+        const err = new Error('Payment session expired or not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (intent && intent.status === 'succeeded') {
+        const err = new Error('This payment intent has already been processed.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      if (!Array.isArray(data.trips[userId])) {
+        data.trips[userId] = [];
+      }
+      const totalInr = Number(tripPayload.totalInr || intent?.totalInr || 0);
+      const paidNowInr = Number(tripPayload.paidNowInr ?? intent?.amountDueNowInr ?? totalInr);
+      const remainingBalanceInr = Math.max(0, totalInr - paidNowInr);
+      const txnId = `txn_${crypto.randomUUID().slice(0, 10)}`;
+
+      const createdTrip = {
+        ...tripPayload,
+        totalInr,
+        paidNowInr,
+        remainingBalanceInr,
+        paymentStatus: remainingBalanceInr > 0 ? 'partially_paid' : 'paid',
+        paymentIntentId: intent?.id || null,
+        transactionId: txnId,
+        status: 'confirmed',
+        userId,
+        createdAt: new Date().toISOString(),
+      };
+      data.trips[userId].unshift(createdTrip);
+
+      if (intent) {
+        data.paymentIntents[intent.id] = {
+          ...intent,
+          status: 'succeeded',
+          transactionId: txnId,
+          tripId: createdTrip.id,
+          confirmedAt: new Date().toISOString(),
+        };
+      }
+
+      if (!Array.isArray(data.payments[userId])) {
+        data.payments[userId] = [];
+      }
+      data.payments[userId].unshift({
+        id: txnId,
+        intentId: intent?.id || null,
+        tripId: createdTrip.id,
+        confirmationCode: createdTrip.confirmationCode,
+        listingTitle: createdTrip.listing?.title || 'Airbnb Stay',
+        type: 'charge',
+        method: createdTrip.payMethod || createdTrip.paymentMethod || 'upi',
+        methodDetail: intent?.methodDetail || '',
+        amountInr: paidNowInr,
+        remainingBalanceInr,
+        status: 'succeeded',
+        createdAt: new Date().toISOString(),
+      });
+
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'booking',
+        title: `Payment & booking confirmed · ${createdTrip.confirmationCode}`,
+        body: `₹${paidNowInr.toLocaleString('en-IN')} received via ${(
+          createdTrip.payMethod ||
+          createdTrip.paymentMethod ||
+          'UPI'
+        ).toUpperCase()} for ${createdTrip.listing.title}.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetPage: 'trips',
+      });
+
+      return {
+        trip: createdTrip,
+        trips: data.trips[userId],
+        notifications: data.notifications[userId],
+        payments: data.payments[userId],
+        transaction: data.payments[userId][0],
+      };
+    });
+  }
+
+  async settleTripBalance(userId, tripId, { paymentMethod = 'upi', methodDetail = '' } = {}) {
+    return this.mutate((data) => {
+      const list = data.trips[userId] || [];
+      const idx = list.findIndex((t) => t.id === tripId);
+      if (idx === -1) {
+        const err = new Error('Reservation not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const target = list[idx];
+      if (target.status === 'cancelled') {
+        const err = new Error('Cancelled reservations cannot be charged.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const paidSoFar = Number(target.paidNowInr ?? target.totalInr ?? 0);
+      const total = Number(target.totalInr || paidSoFar);
+      const balance = Math.max(0, total - paidSoFar);
+      if (balance <= 0) {
+        const err = new Error('No balance remaining on this reservation.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const txnId = `txn_${crypto.randomUUID().slice(0, 10)}`;
+      const updatedTrip = {
+        ...target,
+        paidNowInr: total,
+        remainingBalanceInr: 0,
+        paymentStatus: 'paid',
+        lastPaymentTransactionId: txnId,
+        settledAt: new Date().toISOString(),
+      };
+      data.trips[userId][idx] = updatedTrip;
+
+      if (!Array.isArray(data.payments[userId])) {
+        data.payments[userId] = [];
+      }
+      data.payments[userId].unshift({
+        id: txnId,
+        tripId: updatedTrip.id,
+        confirmationCode: updatedTrip.confirmationCode,
+        listingTitle: updatedTrip.listing?.title || 'Airbnb Stay',
+        type: 'balance_settlement',
+        method: paymentMethod,
+        methodDetail,
+        amountInr: balance,
+        remainingBalanceInr: 0,
+        status: 'succeeded',
+        createdAt: new Date().toISOString(),
+      });
+
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      data.notifications[userId].unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        type: 'booking',
+        title: `Remaining balance paid · ${updatedTrip.confirmationCode}`,
+        body: `₹${balance.toLocaleString('en-IN')} settled for ${updatedTrip.listing.title}. Your trip is paid in full.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+        targetPage: 'cost',
+      });
+
+      return {
+        trip: updatedTrip,
+        trips: data.trips[userId],
+        notifications: data.notifications[userId],
+        payments: data.payments[userId],
+        transaction: data.payments[userId][0],
+      };
+    });
+  }
+
+  async getPaymentsHistory(userId) {
+    const data = await this.read();
+    return data.payments[userId] || [];
+  }
+
+  async getUpdatesSnapshot(userId) {
+    const data = await this.read();
+    const notifications = data.notifications[userId] || [];
+    const unreadCount = notifications.filter((n) => !n.read).length;
+    return {
+      notifications,
+      unreadCount,
+      messages: data.messages[userId] || {},
+      payments: data.payments[userId] || [],
+      trips: data.trips[userId] || [],
+      serverTime: new Date().toISOString(),
+    };
+  }
+
+  async syncPriceDropUpdates(userId, catalogPool) {
+    return this.mutate((data) => {
+      if (!Array.isArray(data.notifications[userId])) {
+        data.notifications[userId] = [];
+      }
+      const savedIds = data.wishlists[userId] || [];
+      const hasRecentFor = (listingId) =>
+        data.notifications[userId].some(
+          (n) =>
+            n.type === 'price_drop' &&
+            n.targetListingId === listingId &&
+            Date.now() - new Date(n.createdAt || 0).getTime() < 1000 * 60 * 30
+        );
+      const candidate =
+        catalogPool.find((x) => savedIds.includes(x.id) && !hasRecentFor(x.id)) ||
+        catalogPool.find((x) => x.isGuestFavourite && !hasRecentFor(x.id));
+      let added = 0;
+
+      if (candidate) {
+        const reduced = Math.max(500, Math.round((candidate.pricePerNight || 3000) * 0.9));
+        data.notifications[userId].unshift({
+          id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+          type: 'price_drop',
+          title: `Live rate alert: ${candidate.city}`,
+          body: `${candidate.title} now available from ₹${reduced.toLocaleString('en-IN')}/night on select dates.`,
+          read: false,
+          createdAt: new Date().toISOString(),
+          targetListingId: candidate.id,
+        });
+        added = 1;
+      }
+
+      return {
+        notifications: data.notifications[userId],
+        added,
+        serverTime: new Date().toISOString(),
+      };
+    });
   }
 }

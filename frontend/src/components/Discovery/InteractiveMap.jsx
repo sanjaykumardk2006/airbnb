@@ -106,6 +106,7 @@ export function InteractiveMap({
   onBoundsFilter,
   boundsActive,
   onClearBounds,
+  viewportSummary,
 }) {
   const boxRef = useRef(null);
   const [size, setSize] = useState({ width: 640, height: 640 });
@@ -328,6 +329,12 @@ export function InteractiveMap({
             />
             <span>Search as I move the map</span>
           </label>
+        )}
+
+        {viewportSummary && viewportSummary.count > 0 && (
+          <span className="ab-map-top-pill tabular-nums" style={{ fontSize: 12, fontWeight: 600 }}>
+            Avg {formatMoney(viewportSummary.avgPriceInr, currency)} · {viewportSummary.count} in area
+          </span>
         )}
 
         {boundsActive && (

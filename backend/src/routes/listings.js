@@ -30,6 +30,101 @@ function mergeListingReviews(listing, customReviewsMap) {
   };
 }
 
+function filterAndSortListings(pool, customReviewsMap, searchParams) {
+  const where = (searchParams.get('where') || searchParams.get('q') || '').trim().toLowerCase();
+  const category = searchParams.get('category');
+  const minPrice = Number(searchParams.get('minPrice') || 0);
+  const maxPrice = Number(searchParams.get('maxPrice') || Infinity);
+  const guests = Number(searchParams.get('guests') || 0);
+  const minBedrooms = Number(searchParams.get('minBedrooms') || 0);
+  const minBeds = Number(searchParams.get('minBeds') || 0);
+  const minBathrooms = Number(searchParams.get('minBathrooms') || 0);
+  const propertyType = searchParams.get('propertyType');
+  const propertyKindsRaw = searchParams.get('propertyKinds');
+  const propertyKinds = propertyKindsRaw ? propertyKindsRaw.split(',').filter(Boolean) : [];
+  const amenitiesRaw = searchParams.get('amenities');
+  const amenities = amenitiesRaw ? amenitiesRaw.split(',').filter(Boolean) : [];
+  const accessibilityRaw = searchParams.get('accessibility');
+  const accessibility = accessibilityRaw ? accessibilityRaw.split(',').filter(Boolean) : [];
+  const hostLangsRaw = searchParams.get('hostLanguages');
+  const hostLanguages = hostLangsRaw ? hostLangsRaw.split(',').filter(Boolean) : [];
+  const instantBook = searchParams.get('instantBook') === 'true';
+  const selfCheckIn = searchParams.get('selfCheckIn') === 'true';
+  const allowsPets = searchParams.get('allowsPets') === 'true';
+  const freeCancellation = searchParams.get('freeCancellation') === 'true';
+  const guestFavourite = searchParams.get('guestFavourite') === 'true';
+  const isLuxeOnly = searchParams.get('isLuxeOnly') === 'true';
+  const sort = searchParams.get('sort') || 'recommended';
+
+  const north = searchParams.has('north') ? Number(searchParams.get('north')) : null;
+  const south = searchParams.has('south') ? Number(searchParams.get('south')) : null;
+  const east = searchParams.has('east') ? Number(searchParams.get('east')) : null;
+  const west = searchParams.has('west') ? Number(searchParams.get('west')) : null;
+  const hasBounds =
+    Number.isFinite(north) &&
+    Number.isFinite(south) &&
+    Number.isFinite(east) &&
+    Number.isFinite(west);
+
+  const filtered = pool
+    .filter((item) => {
+      if (hasBounds && item.coords) {
+        if (
+          item.coords.lat > north ||
+          item.coords.lat < south ||
+          item.coords.lng > east ||
+          item.coords.lng < west
+        ) {
+          return false;
+        }
+      }
+      if (where) {
+        const hay = `${item.city} ${item.neighborhood} ${item.title} ${item.fullTitle}`.toLowerCase();
+        if (!hay.includes(where)) return false;
+      }
+      if (category && category !== 'all' && !(item.category || []).includes(category)) return false;
+      if (item.pricePerNight < minPrice || item.pricePerNight > maxPrice) return false;
+      if (guests > 0 && item.guests < guests) return false;
+      if (minBedrooms > 0 && (item.bedrooms || 0) < minBedrooms) return false;
+      if (minBeds > 0 && (item.beds || 0) < minBeds) return false;
+      if (minBathrooms > 0 && (item.bathrooms || 0) < minBathrooms) return false;
+      if (propertyType && propertyType !== 'Any type' && (item.placeScope || item.propertyType) !== propertyType) {
+        return false;
+      }
+      if (propertyKinds.length > 0 && !propertyKinds.includes(item.propertyType)) {
+        return false;
+      }
+      if (instantBook && !item.instantBook) return false;
+      if (selfCheckIn && !item.selfCheckIn) return false;
+      if (allowsPets && !item.allowsPets) return false;
+      if (freeCancellation && !item.freeCancellation) return false;
+      if (guestFavourite && !item.isGuestFavourite) return false;
+      if (isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
+      if (amenities.length > 0 && !amenities.every((a) => (item.amenities || []).includes(a))) {
+        return false;
+      }
+      if (accessibility.length > 0 && !accessibility.every((a) => (item.accessibility || []).includes(a))) {
+        return false;
+      }
+      if (hostLanguages.length > 0) {
+        const langs = item.host?.languages || ['English'];
+        if (!hostLanguages.some((l) => langs.includes(l))) return false;
+      }
+      return true;
+    })
+    .map((item) => mergeListingReviews(item, customReviewsMap));
+
+  if (sort === 'price_asc') {
+    filtered.sort((a, b) => a.pricePerNight - b.pricePerNight);
+  } else if (sort === 'price_desc') {
+    filtered.sort((a, b) => b.pricePerNight - a.pricePerNight);
+  } else if (sort === 'rating') {
+    filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  }
+
+  return { filtered, bounds: hasBounds ? { north, south, east, west } : null };
+}
+
 export async function handleListingRoutes(req, res, url, db) {
   const { pathname, searchParams } = url;
 
@@ -40,7 +135,7 @@ export async function handleListingRoutes(req, res, url, db) {
     });
   }
 
-  if (req.method === 'GET' && pathname === '/api/listings') {
+  if (req.method === 'GET' && (pathname === '/api/listings' || pathname === '/api/map/listings')) {
     const [customListings, customReviewsMap] = await Promise.all([
       db.getCustomListings(),
       db.getAllCustomReviews(),
@@ -52,75 +147,24 @@ export async function handleListingRoutes(req, res, url, db) {
     else if (pillar === 'experiences') pool = EXPERIENCES;
     else if (pillar === 'services') pool = SERVICES;
 
-    const where = (searchParams.get('where') || searchParams.get('q') || '').trim().toLowerCase();
-    const category = searchParams.get('category');
-    const minPrice = Number(searchParams.get('minPrice') || 0);
-    const maxPrice = Number(searchParams.get('maxPrice') || Infinity);
-    const guests = Number(searchParams.get('guests') || 0);
-    const minBedrooms = Number(searchParams.get('minBedrooms') || 0);
-    const minBeds = Number(searchParams.get('minBeds') || 0);
-    const minBathrooms = Number(searchParams.get('minBathrooms') || 0);
-    const propertyType = searchParams.get('propertyType');
-    const propertyKindsRaw = searchParams.get('propertyKinds');
-    const propertyKinds = propertyKindsRaw ? propertyKindsRaw.split(',').filter(Boolean) : [];
-    const amenitiesRaw = searchParams.get('amenities');
-    const amenities = amenitiesRaw ? amenitiesRaw.split(',').filter(Boolean) : [];
-    const accessibilityRaw = searchParams.get('accessibility');
-    const accessibility = accessibilityRaw ? accessibilityRaw.split(',').filter(Boolean) : [];
-    const hostLangsRaw = searchParams.get('hostLanguages');
-    const hostLanguages = hostLangsRaw ? hostLangsRaw.split(',').filter(Boolean) : [];
-    const instantBook = searchParams.get('instantBook') === 'true';
-    const selfCheckIn = searchParams.get('selfCheckIn') === 'true';
-    const allowsPets = searchParams.get('allowsPets') === 'true';
-    const freeCancellation = searchParams.get('freeCancellation') === 'true';
-    const guestFavourite = searchParams.get('guestFavourite') === 'true';
-    const isLuxeOnly = searchParams.get('isLuxeOnly') === 'true';
-    const sort = searchParams.get('sort') || 'recommended';
+    const { filtered, bounds } = filterAndSortListings(pool, customReviewsMap, searchParams);
 
-    const filtered = pool
-      .filter((item) => {
-        if (where) {
-          const hay = `${item.city} ${item.neighborhood} ${item.title} ${item.fullTitle}`.toLowerCase();
-          if (!hay.includes(where)) return false;
-        }
-        if (category && category !== 'all' && !(item.category || []).includes(category)) return false;
-        if (item.pricePerNight < minPrice || item.pricePerNight > maxPrice) return false;
-        if (guests > 0 && item.guests < guests) return false;
-        if (minBedrooms > 0 && (item.bedrooms || 0) < minBedrooms) return false;
-        if (minBeds > 0 && (item.beds || 0) < minBeds) return false;
-        if (minBathrooms > 0 && (item.bathrooms || 0) < minBathrooms) return false;
-        if (propertyType && propertyType !== 'Any type' && (item.placeScope || item.propertyType) !== propertyType) {
-          return false;
-        }
-        if (propertyKinds.length > 0 && !propertyKinds.includes(item.propertyType)) {
-          return false;
-        }
-        if (instantBook && !item.instantBook) return false;
-        if (selfCheckIn && !item.selfCheckIn) return false;
-        if (allowsPets && !item.allowsPets) return false;
-        if (freeCancellation && !item.freeCancellation) return false;
-        if (guestFavourite && !item.isGuestFavourite) return false;
-        if (isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
-        if (amenities.length > 0 && !amenities.every((a) => (item.amenities || []).includes(a))) {
-          return false;
-        }
-        if (accessibility.length > 0 && !accessibility.every((a) => (item.accessibility || []).includes(a))) {
-          return false;
-        }
-        if (hostLanguages.length > 0) {
-          const langs = item.host?.languages || ['English'];
-          if (!hostLanguages.some((l) => langs.includes(l))) return false;
-        }
-        return true;
-      })
-      .map((item) => mergeListingReviews(item, customReviewsMap));
-
-    if (sort === 'price_asc') {
-      filtered.sort((a, b) => a.pricePerNight - b.pricePerNight);
-    } else if (sort === 'price_desc') {
-      filtered.sort((a, b) => b.pricePerNight - a.pricePerNight);
-    } else if (sort === 'rating') {
-      filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    if (pathname === '/api/map/listings') {
+      const prices = filtered.map((x) => Number(x.pricePerNight || 0)).filter(Boolean);
+      const citySet = Array.from(new Set(filtered.map((x) => x.city).filter(Boolean)));
+      return sendJson(res, 200, {
+        listings: filtered,
+        bounds,
+        viewportSummary: {
+          count: filtered.length,
+          minPriceInr: prices.length ? Math.min(...prices) : 0,
+          maxPriceInr: prices.length ? Math.max(...prices) : 0,
+          avgPriceInr: prices.length
+            ? Math.round(prices.reduce((s, p) => s + p, 0) / prices.length)
+            : 0,
+          cities: citySet,
+        },
+      });
     }
 
     return sendJson(res, 200, {

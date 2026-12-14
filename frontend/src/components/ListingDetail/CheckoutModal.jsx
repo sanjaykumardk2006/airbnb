@@ -58,7 +58,7 @@ export function CheckoutModal({
     setError('');
     setSubmitting(true);
     try {
-      await onConfirmBooking({
+      const tripPayload = {
         id: createId('trip'),
         listing,
         nights,
@@ -69,6 +69,8 @@ export function CheckoutModal({
         guests,
         totalInr: effectiveTotalInr,
         paidNowInr: dueNowInr,
+        remainingBalanceInr: Math.max(0, effectiveTotalInr - dueNowInr),
+        paymentStatus: paySchedule === 'part' ? 'partially_paid' : 'paid',
         payMethod,
         paymentMethod: payMethod,
         paySchedule: paySchedule === 'part' ? 'split' : 'full',
@@ -82,7 +84,22 @@ export function CheckoutModal({
           year: 'numeric',
         }),
         confirmationCode: createConfirmationCode(),
-      });
+      };
+      const intentPayload = {
+        listingId: listing.id,
+        listing,
+        checkIn: checkIn || undefined,
+        checkOut: checkOut || undefined,
+        nights,
+        guests,
+        paySchedule: paySchedule === 'part' ? 'split' : 'full',
+        paymentMethod: payMethod,
+        upiId: payMethod === 'upi' ? upiId.trim() : undefined,
+        cardNum: payMethod === 'card' ? cardNum.trim() : undefined,
+        bankName: payMethod === 'netbanking' ? bankName : undefined,
+        gstin: gstNumber.trim() || undefined,
+      };
+      await onConfirmBooking(tripPayload, intentPayload);
       setIsConfirmed(true);
     } catch (err) {
       setError(err.message || 'Unable to complete booking. Please review your details.');

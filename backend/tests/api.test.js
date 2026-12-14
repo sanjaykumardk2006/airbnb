@@ -246,4 +246,128 @@ describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
     const availData = await availRes.json();
     assert.equal(availData.available, false);
   });
+
+  it('integrates map bounding-box queries, payment intents/settlement/refunds, and live updates sync', async () => {
+    // 1. Maps bounding-box query around Bengaluru
+    const mapRes = await fetch(
+      `${baseUrl}/api/map/listings?pillar=homes&north=13.5&south=12.5&east=78.0&west=77.2`
+    );
+    assert.equal(mapRes.status, 200);
+    const mapData = await mapRes.json();
+    assert.ok(mapData.listings.length >= 5);
+    assert.ok(mapData.viewportSummary.avgPriceInr > 0);
+    assert.ok(mapData.viewportSummary.cities.includes('Bengaluru'));
+
+    // 2. Payments: reject invalid UPI, then create split intent -> confirm -> settle -> refund on cancel
+    const badIntentRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        listingId: 'goa-1',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'upi',
+        upiId: 'not-a-valid-upi',
+      }),
+    });
+    assert.equal(badIntentRes.status, 400);
+
+    const intentRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        listingId: 'goa-1',
+        checkIn: '2026-12-28',
+        checkOut: '2026-12-30',
+        nights: 2,
+        guests: 2,
+        paySchedule: 'split',
+        paymentMethod: 'upi',
+        upiId: 'aarav@okhdfcbank',
+      }),
+    });
+    assert.equal(intentRes.status, 201);
+    const { intent } = await intentRes.json();
+    assert.ok(intent.id.startsWith('pi_'));
+    assert.ok(intent.remainingBalanceInr > 0);
+
+    const confirmRes = await fetch(`${baseUrl}/api/payments/confirm`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        intentId: intent.id,
+        trip: {
+          id: 'trp-pay-1',
+          confirmationCode: 'ABIN7711',
+          listing: { id: 'goa-1', title: 'Assagao Villa', city: 'North Goa', pricePerNight: 6800 },
+          checkIn: '2026-12-28',
+          checkOut: '2026-12-30',
+          nights: 2,
+          guests: 2,
+          payMethod: 'upi',
+          totalInr: intent.totalInr,
+          paidNowInr: intent.amountDueNowInr,
+        },
+      }),
+    });
+    assert.equal(confirmRes.status, 201);
+    const confirmData = await confirmRes.json();
+    assert.equal(confirmData.trip.paymentStatus, 'partially_paid');
+    assert.ok(confirmData.transaction.id.startsWith('txn_'));
+
+    const settleRes = await fetch(`${baseUrl}/api/payments/trips/trp-pay-1/settle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ paymentMethod: 'upi', upiId: 'aarav@okhdfcbank' }),
+    });
+    assert.equal(settleRes.status, 200);
+    const settleData = await settleRes.json();
+    assert.equal(settleData.trip.paymentStatus, 'paid');
+    assert.equal(settleData.trip.remainingBalanceInr, 0);
+
+    const cancelRes = await fetch(`${baseUrl}/api/user/trips/trp-pay-1/cancel`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    assert.equal(cancelRes.status, 200);
+
+    const historyRes = await fetch(`${baseUrl}/api/payments/history`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    assert.equal(historyRes.status, 200);
+    const { payments } = await historyRes.json();
+    assert.ok(payments.some((p) => p.type === 'charge'));
+    assert.ok(payments.some((p) => p.type === 'balance_settlement'));
+    assert.ok(payments.some((p) => p.type === 'refund'));
+
+    // 3. Updates snapshot and live alert sync
+    const syncRes = await fetch(`${baseUrl}/api/user/updates/sync`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    assert.equal(syncRes.status, 200);
+    const syncData = await syncRes.json();
+    assert.equal(syncData.added, 1);
+
+    const snapRes = await fetch(`${baseUrl}/api/user/updates`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    assert.equal(snapRes.status, 200);
+    const snap = await snapRes.json();
+    assert.ok(snap.unreadCount > 0);
+    assert.ok(Array.isArray(snap.payments));
+    assert.ok(snap.serverTime);
+  });
 });
