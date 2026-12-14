@@ -323,7 +323,7 @@ export function BookingProvider({ children }) {
         },
         ...prev,
       ]);
-    return () => {};
+    }, 650);
   }, []);
 
   const resetSession = useCallback(() => {
