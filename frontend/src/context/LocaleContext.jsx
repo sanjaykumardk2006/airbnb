@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getStoredToken, userApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { LocaleContext } from './contextObjects';
@@ -29,6 +29,12 @@ export function LocaleProvider({ children }) {
     }
   }, [currency, language]);
 
+  const hydratePreferences = useCallback((prefs) => {
+    if (!prefs || typeof prefs !== 'object') return;
+    if (prefs.currency) setCurrency(prefs.currency);
+    if (prefs.language) setLanguage(prefs.language);
+  }, []);
+
   const formatPrice = (amountInr) => formatMoney(amountInr, currency);
 
   return (
@@ -40,6 +46,7 @@ export function LocaleProvider({ children }) {
         setLanguage,
         showTotalWithTaxes,
         setShowTotalWithTaxes,
+        hydratePreferences,
         formatPrice,
       }}
     >

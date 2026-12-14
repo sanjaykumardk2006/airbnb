@@ -146,7 +146,15 @@ export function BookingProvider({ children }) {
     return col;
   }, []);
 
-  const confirmTrip = useCallback((trip) => {
+  const confirmTrip = useCallback(async (trip) => {
+    if (getStoredToken()) {
+      const res = await userApi.addTrip(trip);
+      if (Array.isArray(res.trips)) setTrips(res.trips);
+      else setTrips((prev) => [trip, ...prev]);
+      if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+      return res;
+    }
+
     setTrips((prev) => [trip, ...prev]);
     setNotifications((prev) => [
       {
@@ -162,16 +170,7 @@ export function BookingProvider({ children }) {
       },
       ...prev,
     ]);
-
-    if (getStoredToken()) {
-      userApi
-        .addTrip(trip)
-        .then((res) => {
-          if (Array.isArray(res.trips)) setTrips(res.trips);
-          if (Array.isArray(res.notifications)) setNotifications(res.notifications);
-        })
-        .catch(() => {});
-    }
+    return { trips: [trip] };
   }, []);
 
   const cancelTrip = useCallback((tripId) => {
@@ -324,7 +323,16 @@ export function BookingProvider({ children }) {
         },
         ...prev,
       ]);
-    }, 650);
+    return () => {};
+  }, []);
+
+  const resetSession = useCallback(() => {
+    setSavedIds(['blr-1', 'goa-1']);
+    setCollections(DEFAULT_COLLECTIONS);
+    setTrips([]);
+    setMessagesByHost({});
+    setNotifications(DEFAULT_NOTIFICATIONS);
+    setBudget(DEFAULT_BUDGET);
   }, []);
 
   return (
@@ -337,6 +345,7 @@ export function BookingProvider({ children }) {
         notifications,
         budget,
         hydrateFromServer,
+        resetSession,
         toggleSave,
         saveToCollection,
         createCollection,

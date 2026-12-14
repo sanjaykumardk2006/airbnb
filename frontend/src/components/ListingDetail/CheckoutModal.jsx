@@ -20,8 +20,11 @@ export function CheckoutModal({
   const [bankName, setBankName] = useState('HDFC Bank');
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [serverQuote, setServerQuote] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  const { listing, nights, guests, totalInr, checkInLabel, checkOutLabel } = bookingDraft;
+  const { listing, nights, guests, totalInr, checkIn, checkOut, checkInLabel, checkOutLabel } =
+    bookingDraft;
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +32,8 @@ export function CheckoutModal({
       .quote({
         listingId: listing.id,
         listing,
+        checkIn,
+        checkOut,
         nights,
         guests,
         paySchedule: paySchedule === 'part' ? 'split' : 'full',
@@ -42,38 +47,48 @@ export function CheckoutModal({
     return () => {
       cancelled = true;
     };
-  }, [listing, nights, guests, paySchedule]);
+  }, [listing, checkIn, checkOut, nights, guests, paySchedule]);
 
   const effectiveTotalInr = serverQuote?.totalInr ?? totalInr;
   const dueNowInr =
     serverQuote?.dueNowInr ?? (paySchedule === 'part' ? Math.round(effectiveTotalInr * 0.5) : effectiveTotalInr);
 
-  function handleConfirm(e) {
+  async function handleConfirm(e) {
     e.preventDefault();
-    onConfirmBooking({
-      id: createId('trip'),
-      listing,
-      nights,
-      checkInLabel,
-      checkOutLabel,
-      guests,
-      totalInr: effectiveTotalInr,
-      paidNowInr: dueNowInr,
-      payMethod,
-      paymentMethod: payMethod,
-      paySchedule: paySchedule === 'part' ? 'split' : 'full',
-      upiId: payMethod === 'upi' ? upiId.trim() : undefined,
-      gstin: gstNumber.trim() || undefined,
-      gstNumber: gstNumber.trim() || null,
-      status: 'confirmed',
-      bookedAt: new Date().toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }),
-      confirmationCode: createConfirmationCode(),
-    });
-    setIsConfirmed(true);
+    setError('');
+    setSubmitting(true);
+    try {
+      await onConfirmBooking({
+        id: createId('trip'),
+        listing,
+        nights,
+        checkIn: checkIn || undefined,
+        checkOut: checkOut || undefined,
+        checkInLabel,
+        checkOutLabel,
+        guests,
+        totalInr: effectiveTotalInr,
+        paidNowInr: dueNowInr,
+        payMethod,
+        paymentMethod: payMethod,
+        paySchedule: paySchedule === 'part' ? 'split' : 'full',
+        upiId: payMethod === 'upi' ? upiId.trim() : undefined,
+        gstin: gstNumber.trim() || undefined,
+        gstNumber: gstNumber.trim() || null,
+        status: 'confirmed',
+        bookedAt: new Date().toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        confirmationCode: createConfirmationCode(),
+      });
+      setIsConfirmed(true);
+    } catch (err) {
+      setError(err.message || 'Unable to complete booking. Please review your details.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -249,8 +264,14 @@ export function CheckoutModal({
                 </p>
               </div>
 
-              <button type="submit" className="ab-rausch-cta" style={{ marginTop: 18 }}>
-                Confirm and pay · {formatMoney(dueNowInr, currency)}
+              {error && (
+                <div className="ab-auth-error" role="alert" style={{ marginTop: 14 }}>
+                  {error}
+                </div>
+              )}
+
+              <button type="submit" className="ab-rausch-cta" style={{ marginTop: 18 }} disabled={submitting}>
+                {submitting ? 'Confirming…' : `Confirm and pay · ${formatMoney(dueNowInr, currency)}`}
               </button>
             </div>
 

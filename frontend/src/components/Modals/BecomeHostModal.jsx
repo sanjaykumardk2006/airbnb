@@ -17,6 +17,8 @@ export function BecomeHostModal({
   currentUser,
   onOpenAuth,
   onListingPublished,
+  onListingUpdated,
+  onListingDeleted,
   onClose,
   onShowToast,
 }) {
@@ -27,6 +29,8 @@ export function BecomeHostModal({
   const [serverEst, setServerEst] = useState(null);
   const [myListings, setMyListings] = useState([]);
   const [earnings, setEarnings] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editPrice, setEditPrice] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -106,10 +110,32 @@ export function BecomeHostModal({
     }
   }
 
+  async function handleSavePrice(listingId) {
+    const nextPrice = Number(editPrice);
+    if (!Number.isFinite(nextPrice) || nextPrice < 500) {
+      onShowToast('Nightly price must be at least ₹500');
+      return;
+    }
+    try {
+      const res = await hostApi.updateListing(listingId, { pricePerNight: nextPrice });
+      if (res.listing) {
+        setMyListings((prev) => prev.map((x) => (x.id === listingId ? res.listing : x)));
+        onListingUpdated?.(res.listing);
+      }
+      setEditingId(null);
+      onShowToast('Nightly rate updated');
+    } catch (err) {
+      onShowToast(err.message || 'Could not update listing');
+    }
+  }
+
   async function handleDeleteListing(listingId) {
     try {
       await hostApi.deleteListing(listingId);
       setMyListings((prev) => prev.filter((item) => item.id !== listingId));
+      onListingDeleted?.(listingId);
+      const earnRes = await hostApi.getEarnings().catch(() => null);
+      if (earnRes?.earnings) setEarnings(earnRes.earnings);
       onShowToast('Listing removed from Airbnb India');
     } catch (err) {
       onShowToast(err.message || 'Could not remove listing');
@@ -150,27 +176,75 @@ export function BecomeHostModal({
               <p className="ab-filter-sub">You haven&apos;t published any homes yet.</p>
             ) : (
               <div className="ab-help-topics">
-                {myListings.map((item) => (
-                  <div
-                    key={item.id}
-                    className="ab-help-topic"
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
-                  >
-                    <div>
-                      <strong>{item.title}</strong>
-                      <p>
-                        {item.city} · {formatMoney(item.pricePerNight, currency)} / night
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="ab-btn-outline"
-                      onClick={() => handleDeleteListing(item.id)}
+                {myListings.map((item) => {
+                  const isEditing = editingId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="ab-help-topic"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                      <div>
+                        <strong>{item.title}</strong>
+                        <p>
+                          {item.city} · {formatMoney(item.pricePerNight, currency)} / night
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        {isEditing ? (
+                          <>
+                            <input
+                              type="number"
+                              min={500}
+                              step={100}
+                              value={editPrice}
+                              onChange={(e) => setEditPrice(e.target.value)}
+                              style={{
+                                width: 92,
+                                padding: '6px 8px',
+                                border: '1px solid var(--border-medium)',
+                                borderRadius: 8,
+                              }}
+                              aria-label="New nightly price"
+                            />
+                            <button
+                              type="button"
+                              className="ab-btn-dark"
+                              style={{ padding: '6px 12px', fontSize: 12 }}
+                              onClick={() => handleSavePrice(item.id)}
+                            >
+                              Save
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ab-btn-outline"
+                            onClick={() => {
+                              setEditingId(item.id);
+                              setEditPrice(String(item.pricePerNight));
+                            }}
+                          >
+                            Edit rate
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="ab-btn-outline"
+                          onClick={() => handleDeleteListing(item.id)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <button

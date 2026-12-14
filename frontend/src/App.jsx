@@ -70,6 +70,7 @@ function AirbnbShell() {
     notifications,
     budget,
     hydrateFromServer,
+    resetSession,
     toggleSave,
     saveToCollection,
     createCollection,
@@ -335,6 +336,7 @@ function AirbnbShell() {
         onOpenAuth={(mode = 'login') => openAuth(mode)}
         onLogout={() => {
           logout();
+          resetSession();
           showToast('Logged out successfully');
         }}
         onOpenHost={() => setActiveModal('host')}
@@ -397,6 +399,7 @@ function AirbnbShell() {
               showToast('Reservation cancelled — refund initiated');
             }}
             onBackExplore={resetToHome}
+            onShowToast={showToast}
           />
         ) : activePage === 'cost' ? (
           <CostManagerPage
@@ -520,9 +523,10 @@ function AirbnbShell() {
           currency={currency}
           defaultGstin={budget.defaultGstin}
           onClose={() => setBookingDraft(null)}
-          onConfirmBooking={(newTrip) => {
-            confirmTrip(newTrip);
+          onConfirmBooking={async (newTrip) => {
+            const res = await confirmTrip(newTrip);
             showToast(`Booking confirmed! Code ${newTrip.confirmationCode}`);
+            return res;
           }}
         />
       )}
@@ -579,6 +583,11 @@ function AirbnbShell() {
             if (Array.isArray(nextNotifs)) {
               hydrateFromServer({ notifications: nextNotifs });
             }
+          }}
+          onListingUpdated={handleListingUpdated}
+          onListingDeleted={(deletedId) => {
+            setCatalog((prev) => prev.filter((x) => x.id !== deletedId));
+            setSelectedListing((prev) => (prev && prev.id === deletedId ? null : prev));
           }}
           onClose={() => setActiveModal(null)}
           onShowToast={showToast}
@@ -647,8 +656,18 @@ function AirbnbShell() {
 
 function AppWithAuth() {
   const { hydrateFromServer } = useBooking();
+  const { hydratePreferences } = useLocale();
+  const handleHydrateAll = useCallback(
+    (resources) => {
+      hydrateFromServer(resources);
+      if (resources?.preferences) {
+        hydratePreferences(resources.preferences);
+      }
+    },
+    [hydrateFromServer, hydratePreferences]
+  );
   return (
-    <AuthProvider onHydrateResources={hydrateFromServer}>
+    <AuthProvider onHydrateResources={handleHydrateAll}>
       <AirbnbShell />
     </AuthProvider>
   );

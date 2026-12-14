@@ -224,4 +224,26 @@ describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
     }
     assert.equal(blockedStatus, 429);
   });
+
+  it('filters and sorts listings server-side and checks listing availability', async () => {
+    const res = await fetch(
+      `${baseUrl}/api/listings?pillar=homes&minBedrooms=2&amenities=wifi&sort=price_asc`
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(body.listings.length > 0);
+    assert.ok(body.categories.experiences.length >= 9);
+    assert.ok(body.categories.services.length >= 8);
+    assert.ok(body.listings.every((x) => x.bedrooms >= 2 && x.amenities.includes('wifi')));
+    for (let i = 1; i < body.listings.length; i += 1) {
+      assert.ok(body.listings[i - 1].pricePerNight <= body.listings[i].pricePerNight);
+    }
+
+    const availRes = await fetch(
+      `${baseUrl}/api/listings/blr-1/availability?checkIn=2026-12-21&checkOut=2026-12-24`
+    );
+    assert.equal(availRes.status, 200);
+    const availData = await availRes.json();
+    assert.equal(availData.available, false);
+  });
 });

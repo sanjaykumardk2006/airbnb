@@ -1,3 +1,4 @@
+import { getStoredToken, userApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { SmartImage } from '../components/common/SmartImage';
 
@@ -8,7 +9,38 @@ export function TripsPage({
   onMessageHost,
   onCancelTrip,
   onBackExplore,
+  onShowToast,
 }) {
+  async function handleCopyInvoice(trip) {
+    if (getStoredToken()) {
+      try {
+        const { receipt } = await userApi.getReceipt(trip.id);
+        if (receipt?.amounts && receipt?.reservation) {
+          const text = [
+            `Airbnb India GST Invoice ${receipt.invoiceNumber} (SAC ${receipt.sacCode})`,
+            `Reservation: ${receipt.reservation.confirmationCode} · ${receipt.reservation.listingTitle} (${receipt.reservation.city})`,
+            `GST Total: ${formatMoney(receipt.amounts.totalInr, currency)} (CGST ${formatMoney(
+              receipt.amounts.cgstInr,
+              currency
+            )} + SGST ${formatMoney(receipt.amounts.sgstInr, currency)})`,
+            receipt.recipient?.gstin ? `Buyer GSTIN: ${receipt.recipient.gstin}` : 'Personal B2C Invoice',
+          ].join('\n');
+          navigator.clipboard?.writeText(text).catch(() => {});
+          onShowToast?.(`Copied GST invoice ${receipt.invoiceNumber}`);
+          return;
+        }
+      } catch {
+        // Fallback when trip is local-only
+      }
+    }
+    const localSummary = `Reservation ${trip.confirmationCode}: ${trip.listing.title} (${trip.listing.city}) — ${formatMoney(
+      trip.totalInr,
+      currency
+    )}`;
+    navigator.clipboard?.writeText(localSummary).catch(() => {});
+    onShowToast?.(`Copied receipt for ${trip.confirmationCode}`);
+  }
+
   return (
     <div className="ab-container ab-page-shell">
       <div className="ab-page-header-row">
@@ -34,10 +66,7 @@ export function TripsPage({
             const isCancelled = trip.status === 'cancelled';
             return (
               <div key={trip.id} className={`ab-trip-card ${isCancelled ? 'is-cancelled' : ''}`}>
-                <div
-                  className="ab-trip-media"
-                  onClick={() => onSelectListing(trip.listing)}
-                >
+                <div className="ab-trip-media" onClick={() => onSelectListing(trip.listing)}>
                   <SmartImage
                     src={trip.listing.images[0]}
                     alt={trip.listing.title}
@@ -74,6 +103,13 @@ export function TripsPage({
                       onClick={() => onMessageHost(trip.listing)}
                     >
                       Message host
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-btn-outline"
+                      onClick={() => handleCopyInvoice(trip)}
+                    >
+                      GST invoice
                     </button>
                     {!isCancelled && (
                       <button

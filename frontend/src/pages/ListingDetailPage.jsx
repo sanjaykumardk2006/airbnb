@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { bookingsApi, listingsApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { computeNights, formatShortDate } from '../utils/dates';
 import { SmartImage } from '../components/common/SmartImage';
@@ -74,6 +75,8 @@ export function ListingDetailPage({
   const [showShare, setShowShare] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showReserveCal, setShowReserveCal] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [serverQuote, setServerQuote] = useState(null);
 
   const [checkIn, setCheckIn] = useState(initialCheckIn || new Date(2026, 11, 12));
   const [checkOut, setCheckOut] = useState(
@@ -82,6 +85,53 @@ export function ListingDetailPage({
   const [guestCount, setGuestCount] = useState(
     Math.min(listing.guests || 2, Math.max(1, initialGuests || 2))
   );
+
+  function toIsoYmd(d) {
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  const checkInIso = toIsoYmd(checkIn);
+  const checkOutIso = toIsoYmd(checkOut);
+
+  useEffect(() => {
+    let cancelled = false;
+    const stayCheck = listing.pillar === 'homes';
+    const nightCount = stayCheck ? computeNights(checkIn, checkOut, listing.nights || 2) : 1;
+
+    bookingsApi
+      .quote({
+        listingId: listing.id,
+        listing,
+        checkIn: stayCheck ? checkInIso : undefined,
+        checkOut: stayCheck ? checkOutIso : undefined,
+        nights: nightCount,
+        guests: guestCount,
+        paySchedule: 'full',
+      })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.quote) setServerQuote(res.quote);
+        if (res.availability) setIsAvailable(Boolean(res.availability.available));
+      })
+      .catch(() => {
+        if (stayCheck && checkInIso && checkOutIso) {
+          listingsApi
+            .checkAvailability(listing.id, { checkIn: checkInIso, checkOut: checkOutIso })
+            .then((av) => {
+              if (!cancelled) setIsAvailable(Boolean(av.available));
+            })
+            .catch(() => {});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [listing, checkIn, checkOut, checkInIso, checkOutIso, guestCount]);
 
   useEffect(() => {
     function onKey(e) {
@@ -102,11 +152,12 @@ export function ListingDetailPage({
   const isStay = listing.pillar === 'homes';
   const nights = isStay ? computeNights(checkIn, checkOut, listing.nights || 2) : 1;
   const unitCount = isStay ? nights : guestCount;
-  const baseSubtotal = listing.pricePerNight * unitCount;
-  const cleaningFee = isStay ? 850 : 0;
-  const serviceFee = Math.round(baseSubtotal * 0.14);
-  const gstTax = Math.round((baseSubtotal + cleaningFee) * 0.12);
-  const grandTotal = baseSubtotal + cleaningFee + serviceFee + gstTax;
+  const baseSubtotal = serverQuote?.baseSubtotalInr ?? listing.pricePerNight * unitCount;
+  const discountInr = serverQuote?.discountInr ?? (isStay && nights >= 7 ? Math.round(baseSubtotal * 0.1) : 0);
+  const cleaningFee = serverQuote?.cleaningFeeInr ?? (isStay ? 850 : 0);
+  const serviceFee = serverQuote?.serviceFeeInr ?? Math.round((baseSubtotal - discountInr) * 0.14);
+  const gstTax = serverQuote?.gstInr ?? Math.round((baseSubtotal - discountInr + cleaningFee) * 0.12);
+  const grandTotal = serverQuote?.totalInr ?? baseSubtotal - discountInr + cleaningFee + serviceFee + gstTax;
 
   const galleryImages = [...(listing.images || [])];
   while (galleryImages.length < 5 && galleryImages.length > 0) {
@@ -505,13 +556,22 @@ export function ListingDetailPage({
                   </div>
                 )}
 
+                {!isAvailable && (
+                  <div className="ab-auth-error" role="alert" style={{ marginBottom: 10 }}>
+                    Those dates are already reserved. Try adjusting your check-in or check-out dates.
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className="ab-rausch-cta"
+                  disabled={!isAvailable}
                   onClick={() =>
                     onProceedToReserve({
                       listing,
                       nights,
+                      checkIn: isStay ? checkInIso : undefined,
+                      checkOut: isStay ? checkOutIso : undefined,
                       checkInLabel: checkIn ? formatShortDate(checkIn) : '12 Dec',
                       checkOutLabel: checkOut ? formatShortDate(checkOut) : '14 Dec',
                       guests: guestCount,
@@ -519,7 +579,7 @@ export function ListingDetailPage({
                     })
                   }
                 >
-                  Reserve
+                  {isAvailable ? 'Reserve' : 'Dates unavailable'}
                 </button>
 
                 <p className="ab-reserve-note">You won&apos;t be charged yet</p>
@@ -534,6 +594,12 @@ export function ListingDetailPage({
                     </span>
                     <span>{formatMoney(baseSubtotal, currency)}</span>
                   </div>
+                  {discountInr > 0 && (
+                    <div className="ab-breakdown-row" style={{ color: '#008a05' }}>
+                      <span>Weekly stay discount (10%)</span>
+                      <span>−{formatMoney(discountInr, currency)}</span>
+                    </div>
+                  )}
                   {cleaningFee > 0 && (
                     <div className="ab-breakdown-row">
                       <span>Cleaning fee</span>

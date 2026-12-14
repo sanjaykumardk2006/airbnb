@@ -1,10 +1,13 @@
 import {
   ALL_LISTINGS,
   EXPERIENCES,
+  EXPERIENCE_CATEGORIES,
   EXPERIENCE_SECTIONS,
   HOMES,
+  HOME_CATEGORIES,
   HOME_SECTIONS,
   SERVICES,
+  SERVICE_CATEGORIES,
   SERVICE_SECTIONS,
 } from '../data/catalog.js';
 import { FOOTER_INSPIRATION_TABS, SUGGESTED_DESTINATIONS } from '../data/destinations.js';
@@ -49,17 +52,30 @@ export async function handleListingRoutes(req, res, url, db) {
     else if (pillar === 'experiences') pool = EXPERIENCES;
     else if (pillar === 'services') pool = SERVICES;
 
-    const where = (searchParams.get('where') || '').trim().toLowerCase();
+    const where = (searchParams.get('where') || searchParams.get('q') || '').trim().toLowerCase();
     const category = searchParams.get('category');
     const minPrice = Number(searchParams.get('minPrice') || 0);
     const maxPrice = Number(searchParams.get('maxPrice') || Infinity);
     const guests = Number(searchParams.get('guests') || 0);
+    const minBedrooms = Number(searchParams.get('minBedrooms') || 0);
+    const minBeds = Number(searchParams.get('minBeds') || 0);
+    const minBathrooms = Number(searchParams.get('minBathrooms') || 0);
     const propertyType = searchParams.get('propertyType');
+    const propertyKindsRaw = searchParams.get('propertyKinds');
+    const propertyKinds = propertyKindsRaw ? propertyKindsRaw.split(',').filter(Boolean) : [];
     const amenitiesRaw = searchParams.get('amenities');
     const amenities = amenitiesRaw ? amenitiesRaw.split(',').filter(Boolean) : [];
+    const accessibilityRaw = searchParams.get('accessibility');
+    const accessibility = accessibilityRaw ? accessibilityRaw.split(',').filter(Boolean) : [];
+    const hostLangsRaw = searchParams.get('hostLanguages');
+    const hostLanguages = hostLangsRaw ? hostLangsRaw.split(',').filter(Boolean) : [];
     const instantBook = searchParams.get('instantBook') === 'true';
     const selfCheckIn = searchParams.get('selfCheckIn') === 'true';
+    const allowsPets = searchParams.get('allowsPets') === 'true';
+    const freeCancellation = searchParams.get('freeCancellation') === 'true';
     const guestFavourite = searchParams.get('guestFavourite') === 'true';
+    const isLuxeOnly = searchParams.get('isLuxeOnly') === 'true';
+    const sort = searchParams.get('sort') || 'recommended';
 
     const filtered = pool
       .filter((item) => {
@@ -70,21 +86,50 @@ export async function handleListingRoutes(req, res, url, db) {
         if (category && category !== 'all' && !(item.category || []).includes(category)) return false;
         if (item.pricePerNight < minPrice || item.pricePerNight > maxPrice) return false;
         if (guests > 0 && item.guests < guests) return false;
+        if (minBedrooms > 0 && (item.bedrooms || 0) < minBedrooms) return false;
+        if (minBeds > 0 && (item.beds || 0) < minBeds) return false;
+        if (minBathrooms > 0 && (item.bathrooms || 0) < minBathrooms) return false;
         if (propertyType && propertyType !== 'Any type' && (item.placeScope || item.propertyType) !== propertyType) {
+          return false;
+        }
+        if (propertyKinds.length > 0 && !propertyKinds.includes(item.propertyType)) {
           return false;
         }
         if (instantBook && !item.instantBook) return false;
         if (selfCheckIn && !item.selfCheckIn) return false;
+        if (allowsPets && !item.allowsPets) return false;
+        if (freeCancellation && !item.freeCancellation) return false;
         if (guestFavourite && !item.isGuestFavourite) return false;
+        if (isLuxeOnly && !(item.category || []).includes('Luxury')) return false;
         if (amenities.length > 0 && !amenities.every((a) => (item.amenities || []).includes(a))) {
           return false;
+        }
+        if (accessibility.length > 0 && !accessibility.every((a) => (item.accessibility || []).includes(a))) {
+          return false;
+        }
+        if (hostLanguages.length > 0) {
+          const langs = item.host?.languages || ['English'];
+          if (!hostLanguages.some((l) => langs.includes(l))) return false;
         }
         return true;
       })
       .map((item) => mergeListingReviews(item, customReviewsMap));
 
+    if (sort === 'price_asc') {
+      filtered.sort((a, b) => a.pricePerNight - b.pricePerNight);
+    } else if (sort === 'price_desc') {
+      filtered.sort((a, b) => b.pricePerNight - a.pricePerNight);
+    } else if (sort === 'rating') {
+      filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    }
+
     return sendJson(res, 200, {
       listings: filtered,
+      categories: {
+        homes: HOME_CATEGORIES,
+        experiences: EXPERIENCE_CATEGORIES,
+        services: SERVICE_CATEGORIES,
+      },
       sections: {
         homes: HOME_SECTIONS,
         experiences: EXPERIENCE_SECTIONS,
