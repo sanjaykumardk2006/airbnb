@@ -222,6 +222,9 @@ export class JsonDatabase {
         name: name.trim(),
         email: normEmail || null,
         phone: normPhone || null,
+        avatar: body.avatar || null,
+        bio: body.bio || null,
+        location: body.location || null,
         contact: normEmail || normPhone,
         passwordHash,
         createdAt: new Date().toISOString(),
@@ -240,7 +243,7 @@ export class JsonDatabase {
     });
   }
 
-  async updateUserProfile(userId, { name, email, phone }) {
+  async updateUserProfile(userId, { name, email, phone, avatar, bio, location }) {
     return this.mutate((data) => {
       const idx = data.users.findIndex((u) => u.id === userId);
       if (idx === -1) {
@@ -268,6 +271,9 @@ export class JsonDatabase {
         name: name ? name.trim() : user.name,
         email: nextEmail,
         phone: nextPhone,
+        avatar: avatar !== undefined ? avatar : user.avatar,
+        bio: bio !== undefined ? bio : user.bio,
+        location: location !== undefined ? location : user.location,
         contact: nextEmail || nextPhone || user.contact,
         updatedAt: new Date().toISOString(),
       };

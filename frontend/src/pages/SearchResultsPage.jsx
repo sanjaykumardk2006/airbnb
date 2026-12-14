@@ -134,6 +134,13 @@ export function SearchResultsPage({
       onRemove: () => onPatchFilters({ instantBook: false }),
     });
   }
+  if (filters.allowsPets) {
+    chips.push({
+      id: 'pets',
+      label: 'Pets allowed',
+      onRemove: () => onPatchFilters({ allowsPets: false }),
+    });
+  }
   if (filters.selfCheckIn) {
     chips.push({
       id: 'sci',

@@ -56,6 +56,29 @@ export function AuthProvider({ children, onHydrateResources }) {
     setAuthModalMode(null);
   }
 
+  function calculateProfileCompletion(user) {
+    if (!user) return 0;
+    let completed = 0;
+    let total = 0;
+
+    // Name
+    total++; completed += !!user.name;
+
+    // Email/Phone
+    total++; completed += !!user.email || !!user.phone;
+
+    // Profile picture
+    total++; completed += !!user.avatar;
+
+    // Bio
+    total++; completed += !!user.bio;
+
+    // Address/Location
+    total++; completed += !!user.location;
+
+    return total > 0 ? Math.round((completed / total) * 100) : 0;
+  }
+
   function handleAuthSuccess(res) {
     setCurrentUser(res.user);
     if (onHydrateResources) {
@@ -84,6 +107,20 @@ export function AuthProvider({ children, onHydrateResources }) {
     setCurrentUser(null);
   }
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('ab_user_profilePct', JSON.stringify(profileCompletion));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [currentUser, profileCompletion]);
+
+  function getProfileCompletion() {
+    return calculateProfileCompletion(currentUser);
+  }
+
+  const profileCompletion = getProfileCompletion();
+
   return (
     <AuthContext.Provider
       value={{
@@ -95,6 +132,7 @@ export function AuthProvider({ children, onHydrateResources }) {
         updateUserProfile,
         changePassword,
         logout,
+        profileCompletion,
       }}
     >
       {children}

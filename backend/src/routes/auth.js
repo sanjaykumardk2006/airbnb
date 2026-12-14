@@ -89,6 +89,9 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     const name = body.name !== undefined ? String(body.name).trim() : undefined;
     const email = body.email !== undefined ? normalizeEmail(body.email) : undefined;
     const phone = body.phone !== undefined ? normalizePhone(body.phone) : undefined;
+    const avatar = body.avatar;
+    const bio = body.bio;
+    const location = body.location;
 
     if (name !== undefined && name.length < 2) {
       return sendError(res, 400, 'Name must be at least 2 characters long.');
@@ -100,7 +103,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       return sendError(res, 400, 'Please enter a valid 10-digit phone number.');
     }
 
-    const updatedUser = await db.updateUserProfile(userRecord.id, { name, email, phone });
+    const updatedUser = await db.updateUserProfile(userRecord.id, { name, email, phone, avatar, bio, location });
     return sendJson(res, 200, { user: updatedUser });
   }
 
