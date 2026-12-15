@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { normalizeEmail, normalizePhone, sanitizeUser } from '../store/db.js';
 import { hashPassword, signToken, verifyPassword, verifyToken } from '../utils/crypto.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import fetch from 'node-fetch';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -137,6 +138,69 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       }
     }
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/payments/intent') {
+    const userRecord = await requireAuth(req, res, db);
+    if (!userRecord) return true;
+    const body = await readJsonBody(req);
+    const amount = Number(body.amount || 0);
+    const currency = body.currency || 'INR';
+    const receipt = body.receipt || `receipt_${userRecord.id}_${Date.now()}`;
+
+    try {
+      const response = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Basic ' + Buffer.from(config.razorpayKeyId + ':' + config.razorpayKeySecret).toString('base64'),
+        },
+        body: JSON.stringify({
+          amount: amount * 100, // Razorpay expects amount in smallest currency unit
+          currency,
+          receipt,
+        }),
+      });
+
+      const data = await response.json();
+      return sendJson(res, 200, { orderId: data.id, currency, amount: amount * 100 });
+    } catch (err) {
+      return sendError(res, 500, 'Payment gateway error. Please try again.');
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/payments/confirm') {
+    const userRecord = await requireAuth(req, res, db);
+    if (!userRecord) return true;
+    const body = await readJsonBody(req);
+    const { orderId, paymentId, signature } = body;
+
+    // Verify signature
+    const shasum = crypto.createHmac('sha256', config.razorpayKeySecret);
+    shasum.update(orderId + '|' + paymentId);
+    const digest = shasum.digest('hex');
+
+    if (digest === signature) {
+      // Payment verified - create trip
+      const tripPayload = {
+        listingId: body.listingId,
+        checkIn: body.checkIn,
+        checkOut: body.checkOut,
+        nights: body.nights,
+        guests: body.guests,
+        payMethod: body.payMethod || 'upi',
+        totalInr: body.totalInr,
+        paidNowInr: body.paidNowInr,
+      };
+
+      const result = await db.confirmPaymentAndCreateTrip(userRecord.id, {
+        intentId: body.orderId,
+        tripPayload,
+      });
+      return sendJson(res, 200, { ok: true, trip: result.trip });
+    } else {
+      return sendError(res, 400, 'Invalid payment signature.');
+    }
   }
 
   return false;

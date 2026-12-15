@@ -4,6 +4,7 @@ import { formatMoney } from '../../utils/currency';
 import { createConfirmationCode, createId } from '../../utils/ids';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
+import { authApi, getStoredToken, setStoredToken } from '../../api/client';
 
 export function CheckoutModal({
   bookingDraft,
@@ -99,6 +100,8 @@ export function CheckoutModal({
         bankName: payMethod === 'netbanking' ? bankName : undefined,
         gstin: gstNumber.trim() || undefined,
       };
+
+      // Proceed with backend confirmation for all payment methods
       await onConfirmBooking(tripPayload, intentPayload);
       setIsConfirmed(true);
     } catch (err) {

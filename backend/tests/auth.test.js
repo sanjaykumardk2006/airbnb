@@ -33,6 +33,109 @@ describe('Airbnb India Auth & User API', () => {
     assert.equal(body.status, 'ok');
   });
 
+  it('handles payment intent creation via Razorpay', async () => {
+    const signupRes = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test User',
+        email: 'test.payment@example.in',
+        password: 'TestPass@123',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const signupBody = await signupRes.json();
+
+    const intentRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ amount: 5000, currency: 'INR' }),
+    });
+    assert.equal(intentRes.status, 200);
+    const intentBody = await intentRes.json();
+    assert.ok(intentBody.orderId);
+  });
+
+  it('confirms payment and creates trip via verified signature', async () => {
+    const signupRes = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test User 2',
+        email: 'test.payment2@example.in',
+        password: 'TestPass@123',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const signupBody = await signupRes.json();
+
+    // Create intent first
+    const intentRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({ amount: 3000, currency: 'INR' }),
+    });
+    assert.equal(intentRes.status, 200);
+    const intentBody = await intentRes.json();
+
+    // Confirm with valid signature
+    const crypto = require('node:crypto');
+    const shasum = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || 'test_secret');
+    shasum.update(intentBody.orderId + '|' + 'test_payment_id');
+    const digest = shasum.digest('hex');
+
+    const confirmRes = await fetch(`${baseUrl}/api/payments/confirm`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        orderId: intentBody.orderId,
+        paymentId: 'test_payment_id',
+        signature: digest,
+      }),
+    });
+    assert.equal(confirmRes.status, 200);
+    const confirmBody = await confirmRes.json();
+    assert.ok(confirmBody.ok);
+    assert.ok(confirmBody.trip);
+  });
+
+  it('rejects payment with invalid signature', async () => {
+    const signupRes = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test User 3',
+        email: 'test.payment3@example.in',
+        password: 'TestPass@123',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const signupBody = await signupRes.json();
+
+    const confirmRes = await fetch(`${baseUrl}/api/payments/confirm`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signupBody.token}`,
+      },
+      body: JSON.stringify({
+        orderId: 'order_test_invalid',
+        paymentId: 'pay_invalid',
+        signature: 'invalid_signature',
+      }),
+    });
+    assert.equal(confirmRes.status, 400);
+  });
+
   it('logs in seeded demo user and rejects wrong password', async () => {
     const badRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',

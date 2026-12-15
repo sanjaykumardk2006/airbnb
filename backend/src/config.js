@@ -55,4 +55,6 @@ export const config = {
   tokenTtlSeconds: 60 * 60 * 24 * 7, // 7 days
   rateLimitWindowMs: 60 * 1000,
   rateLimitMaxAuth: Number(process.env.RATE_LIMIT_MAX_AUTH || 40),
+  razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+  razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
 };
