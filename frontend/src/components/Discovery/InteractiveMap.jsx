@@ -93,6 +93,66 @@ function MapTile({ tx, ty, zoom, left, top }) {
   );
 }
 
+function clusterMarkers(items, zoom) {
+  if (!items || items.length === 0) return [];
+  if (zoom >= 12) return items; // Show individual markers when zoomed in
+
+  const clusters = [];
+  const used = new Set();
+
+  for (let i = 0; i < items.length; i++) {
+    if (used.has(i)) continue;
+    const item1 = items[i];
+    if (!item1.coords) continue;
+
+    let count = 1;
+    let latSum = item1.coords.lat;
+    let lngSum = item1.coords.lng;
+
+    for (let j = i + 1; j < items.length; j++) {
+      if (used.has(j)) continue;
+      const item2 = items[j];
+      if (!item2.coords) continue;
+
+      const latDiff = Math.abs(item1.coords.lat - item2.coords.lat);
+      const lngDiff = Math.abs(item1.coords.lng - item2.coords.lng);
+      // Cluster if within ~200px at this zoom level (approximate)
+      if (latDiff < 0.02 && lngDiff < 0.02) {
+        count++;
+        latSum += item2.coords.lat;
+        lngSum += item2.coords.lng;
+        used.add(j);
+      }
+    }
+    used.add(i);
+
+    clusters.push({
+      id: `cluster-${i}`,
+      coords: { lat: latSum / count, lng: lngSum / count },
+      pricePerNight:
+        items.filter((it) => it.id !== item1.id && it.pricePerNight).reduce((sum, it) => sum + it.pricePerNight, 0) / count || 0,
+      listingCount: count,
+    });
+  }
+
+  // Add remaining unclustered items
+  for (let i = 0; i < items.length; i++) {
+    if (!used.has(i)) {
+      const item = items[i];
+      if (item.coords) {
+        clusters.push({
+          id: `item-${item.id}`,
+          coords: item.coords,
+          pricePerNight: item.pricePerNight,
+          listingCount: 1,
+        });
+      }
+    }
+  }
+
+  return clusters;
+}
+
 export function InteractiveMap({
   items,
   allPoolItems,
@@ -249,6 +309,7 @@ export function InteractiveMap({
 
   const markerItems = allPoolItems || items;
   const pinnedItem = markerItems.find((x) => x.id === pinnedId) || null;
+  const displayItems = viewport.zoom < 12 ? clusterMarkers(markerItems, viewport.zoom) : markerItems;
 
   return (
     <div
@@ -272,7 +333,7 @@ export function InteractiveMap({
       </div>
 
       {/* Price Marker Pins positioned via real lat/lng */}
-      {markerItems.map((item) => {
+      {displayItems.map((item) => {
         if (!item.coords) return null;
         const px = lonToWorldX(item.coords.lng, viewport.zoom) - topLeftX;
         const py = latToWorldY(item.coords.lat, viewport.zoom) - topLeftY;
@@ -280,12 +341,15 @@ export function InteractiveMap({
           return null;
         }
         const isHovered = hoveredId === item.id;
+        const isCluster = item.listingCount && item.listingCount > 1;
         const isPinned = pinnedId === item.id;
         return (
           <button
             key={item.id}
             type="button"
             className={`ab-map-pin tabular-nums ${isHovered ? 'is-hovered' : ''} ${
+              isCluster ? 'is-cluster' : ''
+            } ${
               isPinned ? 'is-pinned' : ''
             }`}
             style={{ left: `${px}px`, top: `${py}px` }}
@@ -293,10 +357,18 @@ export function InteractiveMap({
             onMouseLeave={() => onHoverId(null)}
             onClick={(e) => {
               e.stopPropagation();
-              setPinnedId(item.id === pinnedId ? null : item.id);
+              if (isCluster) {
+                // Zoom in to see individual markers
+                setOverrideVp((prev) => {
+                  if (!prev || prev.key !== poolKey) return prev;
+                  return { ...prev, vp: { ...item.coords, zoom: 13 } };
+                });
+              } else {
+                setPinnedId(item.id === pinnedId ? null : item.id);
+              }
             }}
           >
-            {formatMoney(item.pricePerNight, currency)}
+            {isCluster ? `<span className="ab-map-cluster">${item.listingCount}</span>` : `{formatMoney(item.pricePerNight, currency)}`}
           </button>
         );
       })}

@@ -107,19 +107,15 @@ export function AuthProvider({ children, onHydrateResources }) {
     setCurrentUser(null);
   }
 
+  const profileCompletion = calculateProfileCompletion(currentUser);
+
   useEffect(() => {
     try {
       localStorage.setItem('ab_user_profilePct', JSON.stringify(profileCompletion));
     } catch {
       // Ignore storage errors
     }
-  }, [currentUser, profileCompletion]);
-
-  function getProfileCompletion() {
-    return calculateProfileCompletion(currentUser);
-  }
-
-  const profileCompletion = getProfileCompletion();
+  }, [profileCompletion]);
 
   return (
     <AuthContext.Provider

@@ -2,64 +2,24 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { hashPassword } from '../utils/crypto.js';
+import {
+  buildInitialNotifications,
+  DEFAULT_BUDGET,
+  DEFAULT_COLLECTIONS,
+  DEFAULT_PREFERENCES,
+  normalizeEmail,
+  normalizePhone,
+  sanitizeUser,
+} from './helpers.js';
+import { MongoDatabase } from './mongoDb.js';
 
-export function normalizeEmail(email) {
-  if (!email || typeof email !== 'string') return '';
-  return email.trim().toLowerCase();
-}
+export { normalizeEmail, normalizePhone, sanitizeUser };
 
-export function normalizePhone(phone) {
-  if (!phone || typeof phone !== 'string') return '';
-  const digits = phone.replace(/[^\d]/g, '');
-  if (!digits) return '';
-  if (digits.length === 10) return `+91${digits}`;
-  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
-  return `+${digits}`;
-}
-
-export function sanitizeUser(user) {
-  if (!user) return null;
-  const { passwordHash: _removed, ...safe } = user;
-  return safe;
-}
-
-const DEFAULT_BUDGET = {
-  limitInr: 45000,
-  defaultGstin: '',
-  alertThresholdPct: 85,
-};
-
-const DEFAULT_PREFERENCES = {
-  currency: 'INR',
-  language: 'en-IN',
-};
-
-const DEFAULT_COLLECTIONS = [
-  { id: 'col-goa', name: 'Goa December', listingIds: ['goa-1'] },
-  { id: 'col-blr', name: 'Bengaluru Workcations', listingIds: ['blr-1'] },
-];
-
-function buildInitialNotifications(name) {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
-      type: 'price_drop',
-      title: 'Price drop on your Bengaluru shortlist',
-      body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for 12–14 Dec.',
-      read: false,
-      createdAt: now,
-      targetListingId: 'blr-1',
-    },
-    {
-      id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
-      type: 'security',
-      title: `Welcome to Airbnb India, ${name}`,
-      body: 'AirCover 24×7 protection and UPI / NetBanking checkout are active on your account.',
-      read: false,
-      createdAt: now,
-    },
-  ];
+export function createDatabase({ storageMode = 'json', dataFile, mongoUri, mongoDbName } = {}) {
+  if (storageMode === 'mongodb') {
+    return new MongoDatabase(mongoUri, { dbName: mongoDbName });
+  }
+  return new JsonDatabase(dataFile, { storageMode });
 }
 
 export class JsonDatabase {
@@ -165,6 +125,15 @@ export class JsonDatabase {
     return task;
   }
 
+  async ping() {
+    await this.ensureInitialized();
+    return true;
+  }
+
+  async close() {
+    this.initialized = false;
+  }
+
   async isTokenRevoked(jti) {
     if (!jti) return false;
     const data = await this.read();
@@ -222,9 +191,6 @@ export class JsonDatabase {
         name: name.trim(),
         email: normEmail || null,
         phone: normPhone || null,
-        avatar: body.avatar || null,
-        bio: body.bio || null,
-        location: body.location || null,
         contact: normEmail || normPhone,
         passwordHash,
         createdAt: new Date().toISOString(),

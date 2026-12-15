@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { bookingsApi, listingsApi } from '../api/client';
+import { bookingsApi, getStoredToken, listingsApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { computeNights, formatShortDate } from '../utils/dates';
 import { SmartImage } from '../components/common/SmartImage';
@@ -24,6 +24,7 @@ import { ThingsToKnow } from '../components/ListingDetail/ThingsToKnow';
 import { ShareModal } from '../components/ListingDetail/ShareModal';
 import { ReportListingModal } from '../components/ListingDetail/ReportListingModal';
 import { ReviewSummaryModal } from '../components/ListingDetail/ReviewSummaryModal';
+import { useBooking } from '../context/contextObjects';
 
 const AMENITY_LABELS = {
   wifi: 'Fast Wi-Fi (200+ Mbps)',
@@ -85,6 +86,7 @@ export function ListingDetailPage({
   const [guestCount, setGuestCount] = useState(
     Math.min(listing.guests || 2, Math.max(1, initialGuests || 2))
   );
+  const { saveToCollection, collections } = useBooking();
 
   function toIsoYmd(d) {
     if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
@@ -306,6 +308,27 @@ export function ListingDetailPage({
                     {listing.host.years} years hosting
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="ab-btn-dark ab-btn-small"
+                  onClick={() => {
+                    if (getStoredToken()) {
+                      const colId = `col-${listing.city.split(' ').join('-').toLowerCase()}-${listing.id.slice(0, 4)}`;
+                      const alreadySaved = collections.some((c) => c.listingIds.includes(listing.id));
+                      if (!alreadySaved) {
+                        saveToCollection(colId, listing.id);
+                        onShowToast('Saved to collection!');
+                      } else {
+                        onShowToast('Already in collection!');
+                      }
+                    } else {
+                      onOpenAuth('login');
+                    }
+                  }}
+                  style={{ marginLeft: 12, fontSize: 12 }}
+                >
+                  {getStoredToken() ? (collections.some((c) => c.listingIds.includes(listing.id)) ? 'Saved' : 'Save') : 'Login to save'}
+                </button>
               </div>
 
               <div className="ab-highlights">
@@ -379,6 +402,13 @@ export function ListingDetailPage({
                         <span>{AMENITY_LABELS[a] || a}</span>
                       </div>
                     ))}
+                    {listing.amenities.length > 8 && (
+                      <div className="ab-amenity-row">
+                        <span className="ab-amenity-count">
+                          +{listing.amenities.length - 8} more
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"

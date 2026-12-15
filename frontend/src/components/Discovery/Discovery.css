@@ -697,6 +697,13 @@
   z-index: 5;
 }
 
+.ab-map-pin.is-cluster {
+  background: #ffd600;
+  color: #1a1a1a;
+  font-weight: 900;
+  box-shadow: 0 2px 8px rgba(255, 214, 0, 0.4);
+}
+
 .ab-map-tiles-layer {
   position: absolute;
   inset: 0;

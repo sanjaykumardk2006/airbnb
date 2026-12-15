@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { config } from './config.js';
-import { JsonDatabase } from './store/db.js';
+import { createDatabase } from './store/db.js';
 import { handleAuthRoutes } from './routes/auth.js';
 import { handleBookingRoutes } from './routes/bookings.js';
 import { handleListingRoutes } from './routes/listings.js';
@@ -14,11 +14,20 @@ import { applySecurityHeaders } from './middleware/security.js';
 import { applyCors, sendError, sendJson } from './utils/http.js';
 
 export function createApp({
-  dataFile = config.dataFile,
-  storageMode = config.storageMode,
+  dataFile,
+  storageMode,
+  mongoUri = config.mongoUri,
+  mongoDbName = config.mongoDbName,
   rateLimitMaxAuth = config.rateLimitMaxAuth,
 } = {}) {
-  const db = new JsonDatabase(dataFile, { storageMode });
+  const resolvedMode =
+    storageMode || (dataFile && dataFile !== config.dataFile ? 'json' : config.storageMode);
+  const db = createDatabase({
+    storageMode: resolvedMode,
+    dataFile: dataFile || config.dataFile,
+    mongoUri,
+    mongoDbName,
+  });
   const authRateLimiter = createRateLimiter({
     windowMs: config.rateLimitWindowMs,
     maxRequests: rateLimitMaxAuth,
@@ -39,11 +48,19 @@ export function createApp({
       const { pathname } = url;
 
       if (req.method === 'GET' && pathname === '/api/health') {
-        return sendJson(res, 200, {
-          status: 'ok',
-          ok: true,
+        let dbConnected = true;
+        try {
+          if (typeof db.ping === 'function') await db.ping();
+        } catch {
+          dbConnected = false;
+        }
+        return sendJson(res, dbConnected ? 200 : 503, {
+          status: dbConnected ? 'ok' : 'degraded',
+          ok: dbConnected,
           service: 'airbnb-india-backend',
           storageMode: db.storageMode,
+          dbConnected,
+          dbName: db.storageMode === 'mongodb' ? db.dbName : undefined,
           timestamp: new Date().toISOString(),
         });
       }
