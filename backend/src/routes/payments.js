@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import { config } from '../config.js';
 import { ALL_LISTINGS } from '../data/catalog.js';
 import { requireAuth } from '../middleware/auth.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
@@ -39,6 +41,30 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
 
   if (req.method === 'POST' && pathname === '/api/payments/intent') {
     const body = await readJsonBody(req);
+
+    // Support simple order/amount intents (e.g., Razorpay-compatible order payloads)
+    if (body.amount !== undefined && !body.listingId && !body.listing) {
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return sendError(res, 400, 'Amount must be a positive number.');
+      }
+      const currency = String(body.currency || 'INR').toUpperCase();
+      const intent = await db.createPaymentIntent(user.id, {
+        amountDueNowInr: amount,
+        totalInr: amount,
+        remainingBalanceInr: 0,
+        paymentMethod: 'upi',
+        methodDetail: 'Razorpay / UPI Order',
+        currency,
+      });
+      return sendJson(res, 200, {
+        orderId: intent.id,
+        intent,
+        currency,
+        amount: amount * 100,
+      });
+    }
+
     const paymentMethod = String(body.paymentMethod || body.payMethod || 'upi').toLowerCase();
     const instrument = validatePaymentInstrument(paymentMethod, body);
     if (instrument.error) {
@@ -91,6 +117,40 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
 
   if (req.method === 'POST' && pathname === '/api/payments/confirm') {
     const body = await readJsonBody(req);
+
+    // Support HMAC signature verification orders
+    if (body.orderId && body.signature !== undefined && !body.trip) {
+      const secret = config.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET || 'test_secret';
+      const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`${body.orderId}|${body.paymentId || ''}`)
+        .digest('hex');
+      if (expected !== body.signature) {
+        return sendError(res, 400, 'Invalid payment signature.');
+      }
+
+      const targetListing =
+        ALL_LISTINGS.find((x) => x.id === (body.listingId || 'blr-1')) || ALL_LISTINGS[0];
+      const totalInr = Number(body.totalInr || targetListing.pricePerNight * 2);
+      const paidNowInr = Number(body.paidNowInr || totalInr);
+      const result = await db.confirmPaymentAndCreateTrip(user.id, {
+        intentId: body.orderId,
+        tripPayload: {
+          id: `trp_${crypto.randomUUID().slice(0, 8)}`,
+          confirmationCode: `ABIN${Math.floor(1000 + Math.random() * 9000)}`,
+          listing: targetListing,
+          checkIn: body.checkIn || undefined,
+          checkOut: body.checkOut || undefined,
+          nights: Number(body.nights || 2),
+          guests: Number(body.guests || 2),
+          payMethod: body.payMethod || 'upi',
+          totalInr,
+          paidNowInr,
+        },
+      });
+      return sendJson(res, 200, { ok: true, trip: result.trip });
+    }
+
     const tripPayload = body.trip;
     if (!tripPayload || !tripPayload.listing || !tripPayload.listing.id) {
       return sendError(res, 400, 'Booking trip payload is required to confirm payment.');

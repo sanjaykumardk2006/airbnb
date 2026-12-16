@@ -4,7 +4,6 @@ import { formatMoney } from '../../utils/currency';
 import { createConfirmationCode, createId } from '../../utils/ids';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
-import { authApi, getStoredToken, setStoredToken } from '../../api/client';
 
 export function CheckoutModal({
   bookingDraft,

@@ -184,11 +184,12 @@
 
 @media (max-width: 743px) {
   .ab-footer {
-    padding-bottom: 68px;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   }
 
   .ab-footer-dest-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
   }
 
   .ab-footer-columns {
@@ -196,12 +197,18 @@
     gap: 28px;
   }
 
+  .ab-footer-locale {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
   .ab-mobile-nav {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 64px;
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     background: #ffffff;
     border-top: 1px solid var(--border-hairline);
     z-index: var(--z-header);

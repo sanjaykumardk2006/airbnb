@@ -1,5 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,7 +86,6 @@ describe('Airbnb India Auth & User API', () => {
     const intentBody = await intentRes.json();
 
     // Confirm with valid signature
-    const crypto = require('node:crypto');
     const shasum = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || 'test_secret');
     shasum.update(intentBody.orderId + '|' + 'test_payment_id');
     const digest = shasum.digest('hex');

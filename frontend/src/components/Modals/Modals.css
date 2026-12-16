@@ -1732,7 +1732,7 @@
 .ab-trips-grid {
   margin-top: 24px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 24px;
 }
 
@@ -2524,6 +2524,10 @@
   color: var(--ink-secondary);
 }
 
+.ab-mobile-reserve-bar {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .ab-cost-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2534,5 +2538,167 @@
   .ab-check-grid,
   .ab-budget-inputs-row {
     grid-template-columns: 1fr;
+  }
+
+  .ab-detail-container {
+    padding: 18px 18px 104px;
+  }
+
+  .ab-mobile-reserve-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    background: #ffffff;
+    border-top: 1px solid var(--border-light);
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+  }
+
+  .ab-mobile-reserve-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 13px;
+  }
+
+  .ab-mobile-reserve-meta strong {
+    font-size: 16px;
+  }
+
+  .ab-mobile-reserve-cta {
+    width: auto;
+    min-width: 128px;
+    padding: 0 22px;
+    height: 44px;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 743px) {
+  .ab-modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .ab-modal-card {
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .ab-modal-head {
+    height: 56px;
+    padding: 0 16px;
+  }
+
+  .ab-modal-scroll,
+  .ab-checkout-body {
+    padding: 16px;
+    gap: 20px;
+  }
+
+  .ab-modal-foot {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ab-detail-topbar {
+    height: 58px;
+    padding: 0 12px;
+  }
+
+  .ab-detail-action-btn span {
+    display: none;
+  }
+
+  .ab-detail-h1 {
+    font-size: 21px;
+    margin-bottom: 14px;
+  }
+
+  .ab-bento-gallery {
+    height: 230px;
+  }
+
+  .ab-laurel-banner {
+    flex-direction: column;
+    text-align: center;
+    padding: 20px 14px;
+  }
+
+  .ab-lightbox-grid {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .ab-lightbox-head {
+    padding: 12px 16px;
+  }
+
+  .ab-page-shell {
+    padding-top: 20px;
+    padding-bottom: 84px;
+  }
+
+  .ab-page-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ab-page-title {
+    font-size: 24px;
+  }
+
+  .ab-inline-create-form {
+    flex-direction: column;
+    max-width: none;
+  }
+
+  .ab-host-body {
+    padding: 20px 18px 24px;
+  }
+
+  .ab-host-sub {
+    font-size: 22px;
+  }
+
+  .ab-host-amount {
+    font-size: 36px;
+  }
+
+  .ab-host-controls,
+  .ab-range-sliders {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .ab-cost-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .ab-ledger-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .ab-ledger-right {
+    width: 100%;
+    text-align: left;
+    align-items: flex-start;
+  }
+
+  .ab-price-inputs {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

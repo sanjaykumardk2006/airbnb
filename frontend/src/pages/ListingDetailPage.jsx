@@ -663,6 +663,56 @@ export function ListingDetailPage({
             </aside>
           </div>
         </div>
+
+        {/* Sticky Mobile Bottom Reserve Bar */}
+        <div className="ab-mobile-reserve-bar">
+          <div className="ab-mobile-reserve-meta tabular-nums">
+            <div>
+              <strong>{formatMoney(grandTotal, currency)}</strong>{' '}
+              <span>
+                total · {isStay ? `${nights} night${nights > 1 ? 's' : ''}` : `${guestCount} guest${guestCount > 1 ? 's' : ''}`}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="ab-reset-link"
+              style={{ fontSize: 12 }}
+              onClick={() => {
+                setShowReserveCal(true);
+                document.querySelector('.ab-reserve-card')?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center',
+                });
+              }}
+            >
+              {isStay
+                ? `${checkIn ? formatShortDate(checkIn) : '12 Dec'} – ${
+                    checkOut ? formatShortDate(checkOut) : '14 Dec'
+                  }`
+                : listing.dateLabel}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="ab-rausch-cta ab-mobile-reserve-cta"
+            disabled={!isAvailable}
+            onClick={() =>
+              onProceedToReserve({
+                listing,
+                nights,
+                checkIn: isStay ? checkInIso : undefined,
+                checkOut: isStay ? checkOutIso : undefined,
+                checkInLabel: checkIn ? formatShortDate(checkIn) : '12 Dec',
+                checkOutLabel: checkOut ? formatShortDate(checkOut) : '14 Dec',
+                guests: guestCount,
+                totalInr: grandTotal,
+              })
+            }
+          >
+            {isAvailable ? 'Reserve' : 'Unavailable'}
+          </button>
+        </div>
       </div>
 
       {/* Categorized Photo Tour Lightbox */}

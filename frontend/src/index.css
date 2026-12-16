@@ -72,6 +72,12 @@ img {
   }
 }
 
+@media (max-width: 480px) {
+  .ab-container {
+    padding-inline: 16px;
+  }
+}
+
 /* Hide horizontal scrollbars while keeping scroll behavior */
 .no-scrollbar {
   -ms-overflow-style: none;

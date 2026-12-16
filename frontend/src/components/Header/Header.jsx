@@ -49,6 +49,7 @@ export function Header({
   const [menuOpen, setMenuOpen] = useState(false);
   const [forceExpanded, setForceExpanded] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const wrapperRef = useRef(null);
   const menuRef = useRef(null);
@@ -650,25 +651,64 @@ export function Header({
             </div>
           )}
 
-          {/* Mobile Search Pill + Pillar Strip (<744px) */}
+          {/* Mobile Search Pill + Actions + Pillar Strip (<744px) */}
           <div className="ab-mobile-header">
-            <button
-              type="button"
-              className="ab-mobile-search-pill"
-              onClick={() => setMobileSearchOpen(true)}
-            >
-              <SearchIcon size={18} strokeWidth={2.4} />
-              <div className="ab-mobile-search-copy">
-                <span className="ab-mobile-search-title">
-                  {searchState.where ? searchState.where : 'Start your search'}
-                </span>
-                <span className="ab-mobile-search-sub">
-                  {searchState.where || 'Anywhere'} ·{' '}
-                  {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Any week'} ·{' '}
-                  {guestLabel || 'Add guests'}
-                </span>
-              </div>
-            </button>
+            <div className="ab-mobile-top-row">
+              <button
+                type="button"
+                className="ab-mobile-search-pill"
+                onClick={() => setMobileSearchOpen(true)}
+              >
+                <SearchIcon size={18} strokeWidth={2.4} />
+                <div className="ab-mobile-search-copy">
+                  <span className="ab-mobile-search-title">
+                    {searchState.where ? searchState.where : 'Start your search'}
+                  </span>
+                  <span className="ab-mobile-search-sub">
+                    {searchState.where || 'Anywhere'} ·{' '}
+                    {searchState.checkIn ? formatShortDate(searchState.checkIn) : 'Any week'} ·{' '}
+                    {guestLabel || 'Add guests'}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="ab-circle-icon-btn ab-bell-btn ab-mobile-action-btn"
+                aria-label="Notifications"
+                onClick={onOpenNotifications}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                {unreadNotificationsCount > 0 && (
+                  <span className="ab-bell-badge tabular-nums">
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="ab-circle-icon-btn ab-mobile-action-btn"
+                aria-label="Open menu"
+                aria-expanded={mobileMenuOpen}
+                onClick={() => setMobileMenuOpen(true)}
+              >
+                <HamburgerIcon size={18} />
+              </button>
+            </div>
 
             <div className="ab-mobile-pillars">
               {[
@@ -812,6 +852,155 @@ export function Header({
               <SearchIcon size={15} strokeWidth={2.6} />
               <span>Search</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Menu Sheet */}
+      {mobileMenuOpen && (
+        <div
+          className="ab-mobile-search-sheet ab-mobile-menu-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account and tools menu"
+        >
+          <div className="ab-mobile-sheet-head">
+            <button
+              type="button"
+              className="ab-modal-close"
+              aria-label="Close menu"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <CloseIcon size={18} />
+            </button>
+            <strong style={{ fontSize: 16 }}>
+              {currentUser ? `Hi, ${currentUser.name.split(' ')[0]}` : 'Menu'}
+            </strong>
+            <span style={{ width: 32 }} />
+          </div>
+
+          <div className="ab-mobile-sheet-body">
+            <div className="ab-mobile-sheet-card" style={{ padding: 12 }}>
+              {currentUser ? (
+                <div className="ab-dropdown-user" style={{ padding: '6px 10px 10px' }}>
+                  <strong>{currentUser.name}</strong>
+                  <span>{currentUser.contact}</span>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="ab-dropdown-item is-bold"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAuth('login');
+                    }}
+                  >
+                    Log in
+                  </button>
+                  <button
+                    type="button"
+                    className="ab-dropdown-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAuth('signup');
+                    }}
+                  >
+                    Sign up
+                  </button>
+                </>
+              )}
+              <div className="ab-dropdown-divider" />
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenMessages();
+                }}
+              >
+                <span>Messages</span>
+                {messagesCount > 0 && <span className="ab-count-pill">{messagesCount}</span>}
+              </button>
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenNotifications();
+                }}
+              >
+                <span>Notifications</span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="ab-count-pill">{unreadNotificationsCount}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenCostManager();
+                }}
+              >
+                <span>Cost &amp; budget manager</span>
+              </button>
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenHost();
+                }}
+              >
+                <span>Airbnb your home</span>
+              </button>
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenLanguage();
+                }}
+              >
+                <span>Language &amp; currency</span>
+              </button>
+              <button
+                type="button"
+                className="ab-dropdown-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenHelp();
+                }}
+              >
+                <span>Help Centre</span>
+              </button>
+              {currentUser && (
+                <>
+                  <div className="ab-dropdown-divider" />
+                  <button
+                    type="button"
+                    className="ab-dropdown-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAccountSettings();
+                    }}
+                  >
+                    <span>Account &amp; security</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ab-dropdown-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onLogout();
+                    }}
+                  >
+                    <span>Log out</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
