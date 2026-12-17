@@ -66,27 +66,6 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
     }
   }
 
-  async function handleDemoLogin() {
-    setAuthTab('login');
-    setChannel('email');
-    setEmail('demo@airbnb.co.in');
-    setPassword('Airbnb@2026');
-    setError('');
-    setSubmitting(true);
-    try {
-      const result = await authApi.login({
-        identifier: 'demo@airbnb.co.in',
-        password: 'Airbnb@2026',
-      });
-      setStoredToken(result.token);
-      onAuthSuccess(result);
-    } catch (err) {
-      setError(err.message || 'Demo login failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
     <div className="ab-modal-backdrop" role="dialog" aria-modal="true" aria-label="Log in or sign up">
       <div className="ab-modal-card ab-auth-card">
@@ -248,15 +227,6 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
               }}
             >
               {channel === 'email' ? 'Use phone number (+91)' : 'Use email address'}
-            </button>
-
-            <button
-              type="button"
-              className="ab-social-btn"
-              disabled={submitting}
-              onClick={handleDemoLogin}
-            >
-              Demo account (demo@airbnb.co.in)
             </button>
           </div>
         </form>

@@ -1,11 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { hashPassword } from '../utils/crypto.js';
 import {
   buildInitialNotifications,
   DEFAULT_BUDGET,
-  DEFAULT_COLLECTIONS,
   DEFAULT_PREFERENCES,
   normalizeEmail,
   normalizePhone,
@@ -32,27 +30,16 @@ export class JsonDatabase {
   }
 
   async buildSeedData() {
-    const demoHash = await hashPassword('Airbnb@2026');
     return {
-      users: [
-        {
-          id: 'usr_demo_india',
-          name: 'Aarav Mehta',
-          email: 'demo@airbnb.co.in',
-          phone: '+919876543210',
-          contact: 'demo@airbnb.co.in',
-          passwordHash: demoHash,
-          createdAt: '2026-12-01T10:00:00.000Z',
-        },
-      ],
-      wishlists: { usr_demo_india: ['blr-1', 'goa-1'] },
-      collections: { usr_demo_india: DEFAULT_COLLECTIONS },
-      trips: { usr_demo_india: [] },
-      notifications: { usr_demo_india: buildInitialNotifications('Aarav') },
-      budgets: { usr_demo_india: { ...DEFAULT_BUDGET } },
-      preferences: { usr_demo_india: { ...DEFAULT_PREFERENCES } },
-      messages: { usr_demo_india: {} },
-      payments: { usr_demo_india: [] },
+      users: [],
+      wishlists: {},
+      collections: {},
+      trips: {},
+      notifications: {},
+      budgets: {},
+      preferences: {},
+      messages: {},
+      payments: {},
       paymentIntents: {},
       customListings: [],
       customReviews: {},

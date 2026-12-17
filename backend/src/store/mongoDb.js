@@ -1,10 +1,8 @@
 import crypto from 'node:crypto';
 import { MongoClient } from 'mongodb';
-import { hashPassword } from '../utils/crypto.js';
 import {
   buildInitialNotifications,
   DEFAULT_BUDGET,
-  DEFAULT_COLLECTIONS,
   DEFAULT_PREFERENCES,
   normalizeEmail,
   normalizePhone,
@@ -60,35 +58,6 @@ export class MongoDatabase {
           db.collection('support_tickets').createIndex({ id: 1 }, { unique: true }),
           db.collection('revoked_tokens').createIndex({ jti: 1 }, { unique: true }),
         ]);
-
-        const demoExists = await db.collection('users').findOne({ id: 'usr_demo_india' }, NO_ID);
-        if (!demoExists) {
-          const demoHash = await hashPassword('Airbnb@2026');
-          await db.collection('users').insertOne({
-            id: 'usr_demo_india',
-            name: 'Aarav Mehta',
-            email: 'demo@airbnb.co.in',
-            phone: '+919876543210',
-            contact: 'demo@airbnb.co.in',
-            passwordHash: demoHash,
-            createdAt: '2026-12-01T10:00:00.000Z',
-          });
-          await db.collection('user_states').updateOne(
-            { userId: 'usr_demo_india' },
-            {
-              $setOnInsert: {
-                userId: 'usr_demo_india',
-                wishlist: ['blr-1', 'goa-1'],
-                collections: DEFAULT_COLLECTIONS,
-                notifications: buildInitialNotifications('Aarav'),
-                budget: { ...DEFAULT_BUDGET },
-                preferences: { ...DEFAULT_PREFERENCES },
-                messages: {},
-              },
-            },
-            { upsert: true }
-          );
-        }
 
         return db;
       })().catch((err) => {

@@ -12,30 +12,9 @@ function readStorage(key, fallback) {
   }
 }
 
-const DEFAULT_COLLECTIONS = [
-  { id: 'col-goa', name: 'Goa December', listingIds: ['goa-1'] },
-  { id: 'col-blr', name: 'Bengaluru Workcations', listingIds: ['blr-1'] },
-];
+const DEFAULT_COLLECTIONS = [];
 
-const DEFAULT_NOTIFICATIONS = [
-  {
-    id: 'ntf-seed-1',
-    type: 'price_drop',
-    title: 'Price drop on your Bengaluru shortlist',
-    body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for 12–14 Dec.',
-    read: false,
-    createdAt: '2026-12-08T09:30:00.000Z',
-    targetListingId: 'blr-1',
-  },
-  {
-    id: 'ntf-seed-2',
-    type: 'security',
-    title: 'AirCover & UPI checkout ready',
-    body: 'Pay via UPI, Card, or NetBanking and track GST invoices under Cost & budget.',
-    read: false,
-    createdAt: '2026-12-08T08:00:00.000Z',
-  },
-];
+const DEFAULT_NOTIFICATIONS = [];
 
 const DEFAULT_BUDGET = {
   limitInr: 45000,
@@ -44,7 +23,7 @@ const DEFAULT_BUDGET = {
 };
 
 export function BookingProvider({ children }) {
-  const [savedIds, setSavedIds] = useState(() => readStorage('ab_wishlist', ['blr-1', 'goa-1']));
+  const [savedIds, setSavedIds] = useState(() => readStorage('ab_wishlist', []));
   const [collections, setCollections] = useState(() =>
     readStorage('ab_wishlist_collections', DEFAULT_COLLECTIONS)
   );
@@ -431,7 +410,7 @@ export function BookingProvider({ children }) {
   }, []);
 
   const resetSession = useCallback(() => {
-    setSavedIds(['blr-1', 'goa-1']);
+    setSavedIds([]);
     setCollections(DEFAULT_COLLECTIONS);
     setTrips([]);
     setMessagesByHost({});
