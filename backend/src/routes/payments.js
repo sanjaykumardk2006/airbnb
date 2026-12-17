@@ -27,6 +27,9 @@ function validatePaymentInstrument(paymentMethod, body) {
           'Raw card numbers must not be sent directly to the server. Use Stripe tokenization or pass tokenized cardLast4.',
       };
     }
+    if (body.stripeElement === true && isStripeConfigured()) {
+      return { methodDetail: 'Stripe Card Element' };
+    }
     const last4 = String(body.cardLast4 || '').replace(/[^\d]/g, '');
     if (last4.length !== 4) {
       return { error: 'Valid 4-digit tokenized card last4 is required.' };

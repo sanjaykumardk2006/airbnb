@@ -149,12 +149,15 @@ export function BookingProvider({ children }) {
     return col;
   }, []);
 
-  const confirmTrip = useCallback(async (trip, intentPayload = null) => {
+  const confirmTrip = useCallback(async (trip, intentPayload = null, onGatewayConfirm = null) => {
     if (getStoredToken()) {
       let res;
       if (intentPayload) {
         const idempKey = `idem_${trip.id}`;
         const { intent } = await paymentsApi.createIntent(intentPayload, idempKey);
+        if (typeof onGatewayConfirm === 'function' && intent?.provider === 'stripe') {
+          await onGatewayConfirm(intent);
+        }
         res = await paymentsApi.confirm({ intentId: intent.id, trip }, idempKey);
       } else {
         res = await userApi.addTrip(trip);

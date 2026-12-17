@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { bookingsApi, paymentsApi } from '../../api/client';
 import { formatMoney } from '../../utils/currency';
 import { createConfirmationCode, createId } from '../../utils/ids';
+import { getStripeClient, isValidLuhn } from '../../utils/stripeClient';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
 
@@ -31,9 +32,16 @@ export function CheckoutModal({
   const [gatewayConfig, setGatewayConfig] = useState({ provider: 'simulator', stripeReady: false });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const cardMountRef = useRef(null);
+  const stripeRef = useRef(null);
+  const cardElementRef = useRef(null);
 
   const { listing, nights, guests, totalInr, checkIn, checkOut, checkInLabel, checkOutLabel } =
     bookingDraft;
+
+  const useLiveStripeElement = Boolean(
+    gatewayConfig.stripeReady && gatewayConfig.publishableKey && payMethod === 'card'
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +55,42 @@ export function CheckoutModal({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!useLiveStripeElement || !cardMountRef.current) return undefined;
+    let active = true;
+    let mountedEl = null;
+
+    getStripeClient(gatewayConfig.publishableKey)
+      .then((stripe) => {
+        if (!active || !stripe || !cardMountRef.current) return;
+        stripeRef.current = stripe;
+        const elements = stripe.elements();
+        mountedEl = elements.create('card', {
+          hidePostalCode: true,
+          style: {
+            base: {
+              fontSize: '15px',
+              color: '#222222',
+              '::placeholder': { color: '#717171' },
+            },
+          },
+        });
+        mountedEl.mount(cardMountRef.current);
+        cardElementRef.current = mountedEl;
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Unable to load Stripe card input.');
+      });
+
+    return () => {
+      active = false;
+      if (mountedEl) {
+        mountedEl.unmount();
+        cardElementRef.current = null;
+      }
+    };
+  }, [useLiveStripeElement, gatewayConfig.publishableKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,8 +125,15 @@ export function CheckoutModal({
     setSubmitting(true);
     try {
       const cardDigits = cardNum.replace(/[^\d]/g, '');
-      if (payMethod === 'card' && (cardDigits.length < 13 || cardDigits.length > 19)) {
-        setError('Please enter a valid 13–19 digit card number before continuing.');
+      if (payMethod === 'card' && !useLiveStripeElement) {
+        if (cardDigits.length < 13 || cardDigits.length > 19 || !isValidLuhn(cardDigits)) {
+          setError('Please enter a valid 13–19 digit debit/credit card number.');
+          setSubmitting(false);
+          return;
+        }
+      }
+      if (useLiveStripeElement && (!stripeRef.current || !cardElementRef.current)) {
+        setError('Stripe Card form is still initializing. Please wait a moment.');
         setSubmitting(false);
         return;
       }
@@ -124,13 +175,34 @@ export function CheckoutModal({
         paySchedule: paySchedule === 'part' ? 'split' : 'full',
         paymentMethod: payMethod,
         upiId: payMethod === 'upi' ? upiId.trim() : undefined,
-        cardLast4: payMethod === 'card' ? cardDigits.slice(-4) : undefined,
-        cardBrand: payMethod === 'card' ? detectCardBrand(cardDigits) : undefined,
+        stripeElement: useLiveStripeElement || undefined,
+        cardLast4: payMethod === 'card' && !useLiveStripeElement ? cardDigits.slice(-4) : undefined,
+        cardBrand:
+          payMethod === 'card' && !useLiveStripeElement ? detectCardBrand(cardDigits) : undefined,
         bankName: payMethod === 'netbanking' ? bankName : undefined,
         gstin: gstNumber.trim() || undefined,
       };
 
-      await onConfirmBooking(tripPayload, intentPayload);
+      const confirmWithStripe = useLiveStripeElement
+        ? async (intent) => {
+            if (!intent?.clientSecret) {
+              throw new Error('Stripe client secret missing from server.');
+            }
+            const res = await stripeRef.current.confirmCardPayment(intent.clientSecret, {
+              payment_method: {
+                card: cardElementRef.current,
+              },
+            });
+            if (res.error) {
+              throw new Error(res.error.message || 'Stripe card authorization failed.');
+            }
+            if (res.paymentIntent?.status !== 'succeeded') {
+              throw new Error(`Unexpected payment status: ${res.paymentIntent?.status}`);
+            }
+          }
+        : null;
+
+      await onConfirmBooking(tripPayload, intentPayload, confirmWithStripe);
       setIsConfirmed(true);
     } catch (err) {
       setError(err.message || 'Unable to complete booking. Please review your details.');
@@ -168,7 +240,7 @@ export function CheckoutModal({
               {paySchedule === 'part' && (
                 <div>
                   <span>Remaining balance</span>
-                  <strong>{formatMoney(totalInr - dueNowInr, currency)}</strong>
+                  <strong>{formatMoney(Math.max(0, effectiveTotalInr - dueNowInr), currency)}</strong>
                 </div>
               )}
               <div>
@@ -215,7 +287,7 @@ export function CheckoutModal({
                       onChange={() => setPaySchedule('full')}
                     />
                     <span className="tabular-nums">
-                      Pay in full ({formatMoney(totalInr, currency)})
+                      Pay in full ({formatMoney(effectiveTotalInr, currency)})
                     </span>
                   </label>
                   <label className={`ab-pay-option ${paySchedule === 'part' ? 'is-selected' : ''}`}>
@@ -226,7 +298,7 @@ export function CheckoutModal({
                       onChange={() => setPaySchedule('part')}
                     />
                     <span className="tabular-nums">
-                      Pay part now, part later ({formatMoney(Math.round(totalInr * 0.5), currency)} now)
+                      Pay part now, part later ({formatMoney(Math.round(effectiveTotalInr * 0.5), currency)} now)
                     </span>
                   </label>
                 </div>
@@ -268,15 +340,29 @@ export function CheckoutModal({
 
                 {payMethod === 'card' && (
                   <div className="ab-pay-field">
-                    <label htmlFor="ab-card">Card number</label>
-                    <input
-                      id="ab-card"
-                      type="text"
-                      placeholder="4532 •••• •••• 1290"
-                      value={cardNum}
-                      onChange={(e) => setCardNum(e.target.value)}
-                      required
-                    />
+                    <label htmlFor="ab-card">
+                      {useLiveStripeElement ? 'Card details (Stripe PCI-DSS Element)' : 'Card number'}
+                    </label>
+                    {useLiveStripeElement ? (
+                      <div
+                        ref={cardMountRef}
+                        style={{
+                          padding: '12px 14px',
+                          border: '1px solid var(--border-medium)',
+                          borderRadius: 8,
+                          background: '#ffffff',
+                        }}
+                      />
+                    ) : (
+                      <input
+                        id="ab-card"
+                        type="text"
+                        placeholder="4532 •••• •••• 1290"
+                        value={cardNum}
+                        onChange={(e) => setCardNum(e.target.value)}
+                        required
+                      />
+                    )}
                   </div>
                 )}
 

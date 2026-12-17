@@ -532,8 +532,8 @@ function AirbnbShell() {
           currency={currency}
           defaultGstin={budget.defaultGstin}
           onClose={() => setBookingDraft(null)}
-          onConfirmBooking={async (newTrip, intentPayload) => {
-            const res = await confirmTrip(newTrip, intentPayload);
+          onConfirmBooking={async (newTrip, intentPayload, onGatewayConfirm) => {
+            const res = await confirmTrip(newTrip, intentPayload, onGatewayConfirm);
             showToast(`Booking & payment confirmed! Code ${newTrip.confirmationCode}`);
             return res;
           }}
