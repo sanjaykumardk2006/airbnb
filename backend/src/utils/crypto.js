@@ -64,6 +64,9 @@ export function verifyToken(token, secret) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
 
   try {
+    const parsedHeader = JSON.parse(base64UrlDecode(header));
+    if (parsedHeader.alg !== 'HS256' || parsedHeader.typ !== 'JWT') return null;
+
     const parsed = JSON.parse(base64UrlDecode(body));
     const now = Math.floor(Date.now() / 1000);
     if (typeof parsed.exp === 'number' && parsed.exp < now) return null;

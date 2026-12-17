@@ -51,6 +51,9 @@ export class MongoDatabase {
           db.collection('payments').createIndex({ id: 1 }, { unique: true }),
           db.collection('payments').createIndex({ userId: 1, createdAt: -1 }),
           db.collection('payment_intents').createIndex({ id: 1 }, { unique: true }),
+          db.collection('payment_intents').createIndex({ idempotencyKey: 1 }, { sparse: true }),
+          db.collection('payment_intents').createIndex({ providerIntentId: 1 }, { sparse: true }),
+          db.collection('webhook_events').createIndex({ id: 1 }, { unique: true }),
           db.collection('custom_listings').createIndex({ id: 1 }, { unique: true }),
           db.collection('custom_reviews').createIndex({ listingId: 1 }),
           db.collection('reports').createIndex({ id: 1 }, { unique: true }),
@@ -747,6 +750,39 @@ export class MongoDatabase {
     };
   }
 
+  async findPaymentIntentByIdempotencyKey(userId, idempotencyKey) {
+    if (!idempotencyKey) return null;
+    await this.ensureInitialized();
+    return this.col('payment_intents').findOne({ userId, idempotencyKey }, NO_ID);
+  }
+
+  async getPaymentIntentById(intentId) {
+    if (!intentId) return null;
+    await this.ensureInitialized();
+    return this.col('payment_intents').findOne({ id: intentId }, NO_ID);
+  }
+
+  async findPaymentIntentByProviderId(providerIntentId) {
+    if (!providerIntentId) return null;
+    await this.ensureInitialized();
+    return this.col('payment_intents').findOne({ providerIntentId }, NO_ID);
+  }
+
+  async recordWebhookEventOnce(eventId, metadata = {}) {
+    await this.ensureInitialized();
+    try {
+      await this.col('webhook_events').insertOne({
+        id: eventId,
+        ...metadata,
+        processedAt: new Date().toISOString(),
+      });
+      return true;
+    } catch (err) {
+      if (err?.code === 11000) return false;
+      throw err;
+    }
+  }
+
   async createPaymentIntent(userId, intent) {
     await this.ensureInitialized();
     const entry = {
@@ -774,8 +810,8 @@ export class MongoDatabase {
       throw err;
     }
 
-    const totalInr = Number(tripPayload.totalInr || intent?.totalInr || 0);
-    const paidNowInr = Number(tripPayload.paidNowInr ?? intent?.amountDueNowInr ?? totalInr);
+    const totalInr = Number(intent?.totalInr ?? tripPayload.totalInr ?? 0);
+    const paidNowInr = Number(intent?.amountDueNowInr ?? tripPayload.paidNowInr ?? totalInr);
     const remainingBalanceInr = Math.max(0, totalInr - paidNowInr);
     const txnId = `txn_${crypto.randomUUID().slice(0, 10)}`;
 

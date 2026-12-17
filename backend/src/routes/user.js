@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import { ALL_LISTINGS } from '../data/catalog.js';
 import { requireAuth } from '../middleware/auth.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
 import { buildGstReceipt, calculateBookingQuote } from '../utils/pricing.js';
@@ -47,9 +49,17 @@ export async function handleUserRoutes(req, res, pathname, db) {
 
   if (req.method === 'POST' && pathname === '/api/user/trips') {
     const body = await readJsonBody(req);
-    if (!body || !body.listing || !body.listing.id) {
+    const listingId = body?.listing?.id || body?.listingId;
+    if (!listingId) {
       return sendError(res, 400, 'Invalid booking payload.');
     }
+
+    const customListings = await db.getCustomListings();
+    const trustedListing = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    if (!trustedListing) {
+      return sendError(res, 404, 'Listing not found.');
+    }
+
     if (body.paymentMethod === 'upi' && body.upiId && !validateUpiId(body.upiId)) {
       return sendError(res, 400, 'Invalid UPI ID format (expected e.g. name@okaxis).');
     }
@@ -59,24 +69,43 @@ export async function handleUserRoutes(req, res, pathname, db) {
     if (body.checkIn && body.checkOut) {
       const dateCheck = validateDateRange(body.checkIn, body.checkOut);
       if (!dateCheck.valid) return sendError(res, 400, dateCheck.error);
-      const avail = await db.checkListingAvailability(body.listing.id, body.checkIn, body.checkOut);
+      const avail = await db.checkListingAvailability(trustedListing.id, body.checkIn, body.checkOut);
       if (!avail.available) {
         return sendError(res, 409, 'Selected dates are already booked for this stay.');
       }
     }
 
-    const nights = Number(body.nights || body.listing.nights || 2);
-    const quote = calculateBookingQuote(body.listing, {
+    const nights = Number(body.nights || trustedListing.nights || 2);
+    const quote = calculateBookingQuote(trustedListing, {
       nights,
       guests: Number(body.guests || 2),
-      paySchedule: body.paySchedule === 'split' ? 'split' : 'full',
+      paySchedule: body.paySchedule === 'split' || body.paySchedule === 'part' ? 'split' : 'full',
     });
 
     const tripPayload = {
-      ...body,
+      id: typeof body.id === 'string' ? body.id.slice(0, 48) : `trp_${crypto.randomUUID().slice(0, 8)}`,
+      confirmationCode:
+        typeof body.confirmationCode === 'string'
+          ? body.confirmationCode.slice(0, 24)
+          : `ABIN${Math.floor(1000 + Math.random() * 9000)}`,
+      listing: trustedListing,
+      checkIn: body.checkIn || undefined,
+      checkOut: body.checkOut || undefined,
+      checkInLabel: body.checkInLabel || undefined,
+      checkOutLabel: body.checkOutLabel || undefined,
+      guests: quote.guests,
       nights: quote.nights,
-      totalInr: body.totalInr || quote.totalInr,
+      payMethod: body.payMethod || body.paymentMethod || 'upi',
+      paymentMethod: body.paymentMethod || body.payMethod || 'upi',
+      paySchedule: body.paySchedule === 'split' || body.paySchedule === 'part' ? 'split' : 'full',
+      gstin: body.gstin ? String(body.gstin).trim().toUpperCase() : null,
+      gstNumber: body.gstin ? String(body.gstin).trim().toUpperCase() : null,
+      totalInr: quote.totalInr,
+      paidNowInr: quote.dueNowInr,
+      remainingBalanceInr: quote.balanceLaterInr,
+      paymentStatus: quote.balanceLaterInr > 0 ? 'partially_paid' : 'paid',
       pricing: quote,
+      bookedAt: body.bookedAt || new Date().toISOString(),
     };
     const result = await db.addTrip(user.id, tripPayload);
     return sendJson(res, 201, result);

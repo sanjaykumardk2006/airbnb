@@ -55,6 +55,10 @@ export const config = {
   tokenTtlSeconds: 60 * 60 * 24 * 7, // 7 days
   rateLimitWindowMs: 60 * 1000,
   rateLimitMaxAuth: Number(process.env.RATE_LIMIT_MAX_AUTH || 40),
+  rateLimitMaxPayments: Number(process.env.RATE_LIMIT_MAX_PAYMENTS || 25),
+  stripeSecretKey: (process.env.STRIPE_SECRET_KEY || '').trim(),
+  stripePublishableKey: (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
+  stripeWebhookSecret: (process.env.STRIPE_WEBHOOK_SECRET || '').trim(),
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
 };

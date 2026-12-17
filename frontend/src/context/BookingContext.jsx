@@ -153,8 +153,9 @@ export function BookingProvider({ children }) {
     if (getStoredToken()) {
       let res;
       if (intentPayload) {
-        const { intent } = await paymentsApi.createIntent(intentPayload);
-        res = await paymentsApi.confirm({ intentId: intent.id, trip });
+        const idempKey = `idem_${trip.id}`;
+        const { intent } = await paymentsApi.createIntent(intentPayload, idempKey);
+        res = await paymentsApi.confirm({ intentId: intent.id, trip }, idempKey);
       } else {
         res = await userApi.addTrip(trip);
       }

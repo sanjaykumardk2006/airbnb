@@ -32,20 +32,24 @@ export function createApp({
     windowMs: config.rateLimitWindowMs,
     maxRequests: rateLimitMaxAuth,
   });
+  const paymentRateLimiter = createRateLimiter({
+    windowMs: config.rateLimitWindowMs,
+    maxRequests: config.rateLimitMaxPayments,
+  });
 
   const server = http.createServer(async (req, res) => {
     try {
-      applySecurityHeaders(req, res);
+      const host = req.headers.host || '127.0.0.1';
+      const url = new URL(req.url || '/', `http://${host}`);
+      const { pathname } = url;
+
+      applySecurityHeaders(req, res, pathname);
       applyCors(req, res, config.corsOrigin);
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
         res.end();
         return;
       }
-
-      const host = req.headers.host || '127.0.0.1';
-      const url = new URL(req.url || '/', `http://${host}`);
-      const { pathname } = url;
 
       if (req.method === 'GET' && pathname === '/api/health') {
         let dbConnected = true;
@@ -61,15 +65,27 @@ export function createApp({
           storageMode: db.storageMode,
           dbConnected,
           dbName: db.storageMode === 'mongodb' ? db.dbName : undefined,
+          stripeConfigured: Boolean(config.stripeSecretKey && !config.stripeSecretKey.includes('replace_me')),
           timestamp: new Date().toISOString(),
         });
       }
 
       if (
         req.method === 'POST' &&
-        (pathname === '/api/auth/login' || pathname === '/api/auth/signup')
+        (pathname === '/api/auth/login' ||
+          pathname === '/api/auth/signup' ||
+          pathname === '/api/auth/change-password')
       ) {
         const allowed = authRateLimiter(req, res, 'auth');
+        if (!allowed) return;
+      }
+
+      if (
+        req.method === 'POST' &&
+        ((pathname.startsWith('/api/payments/') && pathname !== '/api/payments/webhook/stripe') ||
+          pathname === '/api/user/trips')
+      ) {
+        const allowed = paymentRateLimiter(req, res, 'payments');
         if (!allowed) return;
       }
 

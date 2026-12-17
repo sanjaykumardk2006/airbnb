@@ -58,6 +58,7 @@ export class JsonDatabase {
       customReviews: {},
       reports: [],
       supportTickets: [],
+      webhookEvents: [],
       revokedTokens: [],
     };
   }
@@ -76,6 +77,7 @@ export class JsonDatabase {
     parsed.customReviews ||= {};
     parsed.reports ||= [];
     parsed.supportTickets ||= [];
+    parsed.webhookEvents ||= [];
     parsed.revokedTokens ||= [];
     return parsed;
   }
@@ -757,6 +759,49 @@ export class JsonDatabase {
     };
   }
 
+  async findPaymentIntentByIdempotencyKey(userId, idempotencyKey) {
+    if (!idempotencyKey) return null;
+    const data = await this.read();
+    return (
+      Object.values(data.paymentIntents || {}).find(
+        (pi) => pi.userId === userId && pi.idempotencyKey === idempotencyKey
+      ) || null
+    );
+  }
+
+  async getPaymentIntentById(intentId) {
+    if (!intentId) return null;
+    const data = await this.read();
+    return data.paymentIntents?.[intentId] || null;
+  }
+
+  async findPaymentIntentByProviderId(providerIntentId) {
+    if (!providerIntentId) return null;
+    const data = await this.read();
+    return (
+      Object.values(data.paymentIntents || {}).find(
+        (pi) => pi.providerIntentId === providerIntentId
+      ) || null
+    );
+  }
+
+  async recordWebhookEventOnce(eventId, metadata = {}) {
+    return this.mutate((data) => {
+      if ((data.webhookEvents || []).some((e) => e.id === eventId)) {
+        return false;
+      }
+      data.webhookEvents.unshift({
+        id: eventId,
+        ...metadata,
+        processedAt: new Date().toISOString(),
+      });
+      if (data.webhookEvents.length > 500) {
+        data.webhookEvents = data.webhookEvents.slice(0, 500);
+      }
+      return true;
+    });
+  }
+
   async createPaymentIntent(userId, intent) {
     return this.mutate((data) => {
       const id = `pi_${crypto.randomUUID().slice(0, 10)}`;
@@ -789,8 +834,8 @@ export class JsonDatabase {
       if (!Array.isArray(data.trips[userId])) {
         data.trips[userId] = [];
       }
-      const totalInr = Number(tripPayload.totalInr || intent?.totalInr || 0);
-      const paidNowInr = Number(tripPayload.paidNowInr ?? intent?.amountDueNowInr ?? totalInr);
+      const totalInr = Number(intent?.totalInr ?? tripPayload.totalInr ?? 0);
+      const paidNowInr = Number(intent?.amountDueNowInr ?? tripPayload.paidNowInr ?? totalInr);
       const remainingBalanceInr = Math.max(0, totalInr - paidNowInr);
       const txnId = `txn_${crypto.randomUUID().slice(0, 10)}`;
 

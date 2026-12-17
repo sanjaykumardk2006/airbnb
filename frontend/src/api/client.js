@@ -249,15 +249,20 @@ export const mapApi = {
 };
 
 export const paymentsApi = {
-  createIntent(payload) {
+  getConfig() {
+    return request('/api/payments/config', { method: 'GET' });
+  },
+  createIntent(payload, idempotencyKey = '') {
     return request('/api/payments/intent', {
       method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
   },
-  confirm(payload) {
+  confirm(payload, idempotencyKey = '') {
     return request('/api/payments/confirm', {
       method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
   },

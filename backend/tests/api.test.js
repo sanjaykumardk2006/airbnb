@@ -1,6 +1,9 @@
+import crypto from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { config } from '../src/config.js';
 import { createApp } from '../src/app.js';
+import { verifyStripeWebhookSignature } from '../src/utils/stripe.js';
 
 describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
   let server;
@@ -369,5 +372,146 @@ describe('Airbnb India Complete Backend (In-Memory Mode)', () => {
     assert.ok(snap.unreadCount > 0);
     assert.ok(Array.isArray(snap.payments));
     assert.ok(snap.serverTime);
+  });
+
+  it('enforces server-only pricing, blocks raw card PANs, supports idempotency, and verifies Stripe webhooks', async () => {
+    // 1. Public payment config never exposes secret keys and sets no-store cache headers
+    const cfgRes = await fetch(`${baseUrl}/api/payments/config`);
+    assert.equal(cfgRes.status, 200);
+    assert.ok(cfgRes.headers.get('cache-control')?.includes('no-store'));
+    const cfg = await cfgRes.json();
+    assert.equal(cfg.pciMode, 'tokenized');
+    assert.equal(cfg.secretKey, undefined);
+
+    // 2. Blocks raw PAN transmission to server
+    const rawCardRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        listingId: 'blr-1',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'card',
+        cardNum: '4532000011111290',
+      }),
+    });
+    assert.equal(rawCardRes.status, 400);
+
+    // 3. Idempotent tokenized card intent + authoritative server pricing override
+    const idemKey = 'idem_test_stripe_001';
+    const tokenCardRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+        'Idempotency-Key': idemKey,
+      },
+      body: JSON.stringify({
+        listingId: 'blr-1',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'card',
+        cardLast4: '1290',
+        cardBrand: 'Visa',
+      }),
+    });
+    assert.equal(tokenCardRes.status, 201);
+    const { intent } = await tokenCardRes.json();
+    assert.equal(intent.methodDetail, 'Visa •••• 1290');
+
+    const replayRes = await fetch(`${baseUrl}/api/payments/intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+        'Idempotency-Key': idemKey,
+      },
+      body: JSON.stringify({
+        listingId: 'blr-1',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'card',
+        cardLast4: '1290',
+      }),
+    });
+    assert.equal(replayRes.status, 200);
+    const replayData = await replayRes.json();
+    assert.equal(replayData.idempotentReplay, true);
+    assert.equal(replayData.intent.id, intent.id);
+
+    // Tampered client totalInr: 1 MUST be overridden by server quote
+    const confirmTamperRes = await fetch(`${baseUrl}/api/payments/confirm`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        intentId: intent.id,
+        trip: {
+          id: 'trp-sec-1',
+          confirmationCode: 'ABIN5500',
+          listing: { id: 'blr-1', pricePerNight: 1 },
+          nights: 2,
+          guests: 2,
+          totalInr: 1,
+          paidNowInr: 1,
+        },
+      }),
+    });
+    assert.equal(confirmTamperRes.status, 201);
+    const confirmTamperData = await confirmTamperRes.json();
+    assert.equal(confirmTamperData.trip.totalInr, intent.totalInr);
+    assert.ok(confirmTamperData.trip.totalInr > 5000);
+
+    // 4. Stripe Webhook HMAC verification & timestamp replay check
+    const webhookSecret = 'whsec_test_verification_key';
+    config.stripeWebhookSecret = webhookSecret;
+    const nowTs = Math.floor(Date.now() / 1000);
+    const eventPayload = JSON.stringify({
+      id: 'evt_stripe_test_1',
+      type: 'payment_intent.succeeded',
+      data: { object: { id: intent.providerIntentId } },
+    });
+    const validSig = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(`${nowTs}.${eventPayload}`)
+      .digest('hex');
+
+    const badWebhook = await fetch(`${baseUrl}/api/payments/webhook/stripe`, {
+      method: 'POST',
+      headers: { 'Stripe-Signature': `t=${nowTs},v1=0000` },
+      body: eventPayload,
+    });
+    assert.equal(badWebhook.status, 400);
+
+    const goodWebhook = await fetch(`${baseUrl}/api/payments/webhook/stripe`, {
+      method: 'POST',
+      headers: { 'Stripe-Signature': `t=${nowTs},v1=${validSig}` },
+      body: eventPayload,
+    });
+    assert.equal(goodWebhook.status, 200);
+    const goodData = await goodWebhook.json();
+    assert.equal(goodData.received, true);
+
+    const dupWebhook = await fetch(`${baseUrl}/api/payments/webhook/stripe`, {
+      method: 'POST',
+      headers: { 'Stripe-Signature': `t=${nowTs},v1=${validSig}` },
+      body: eventPayload,
+    });
+    assert.equal(dupWebhook.status, 200);
+    const dupData = await dupWebhook.json();
+    assert.equal(dupData.duplicate, true);
+
+    // Expired timestamp > 300s is rejected
+    const stale = verifyStripeWebhookSignature(
+      eventPayload,
+      `t=${nowTs - 600},v1=${validSig}`,
+      webhookSecret
+    );
+    assert.equal(stale.valid, false);
   });
 });

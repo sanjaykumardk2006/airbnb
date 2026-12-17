@@ -1,11 +1,41 @@
 import { config } from '../config.js';
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripUnsafeKeys(value) {
+  if (Array.isArray(value)) return value.map(stripUnsafeKeys);
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      clean[k] = stripUnsafeKeys(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
 export function applyCors(req, res) {
-  const origin = config.corsOrigin === '*' ? req.headers.origin || '*' : config.corsOrigin;
-  res.setHeader('Access-Control-Allow-Origin', origin);
+  const allowedList = config.corsOrigin
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const reqOrigin = req.headers.origin;
+  let allowOrigin = '*';
+  if (!allowedList.includes('*')) {
+    allowOrigin = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : allowedList[0] || '';
+  } else if (reqOrigin) {
+    allowOrigin = reqOrigin;
+  }
+  if (allowOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowOrigin);
+  }
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, Idempotency-Key, Stripe-Signature'
+  );
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
@@ -24,7 +54,7 @@ export function sendError(res, statusCode, message, details = null) {
   return sendJson(res, statusCode, payload);
 }
 
-export async function readJsonBody(req, maxBytes = 1024 * 64) {
+export async function readRawBody(req, maxBytes = 1024 * 256) {
   const chunks = [];
   let total = 0;
 
@@ -38,12 +68,17 @@ export async function readJsonBody(req, maxBytes = 1024 * 64) {
     chunks.push(chunk);
   }
 
-  if (chunks.length === 0) return {};
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return Buffer.concat(chunks);
+}
+
+export async function readJsonBody(req, maxBytes = 1024 * 64) {
+  const buf = await readRawBody(req, maxBytes);
+  if (buf.length === 0) return {};
+  const raw = buf.toString('utf8').trim();
   if (!raw) return {};
 
   try {
-    return JSON.parse(raw);
+    return stripUnsafeKeys(JSON.parse(raw));
   } catch {
     const err = new Error('Invalid JSON body');
     err.statusCode = 400;
