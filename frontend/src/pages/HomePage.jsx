@@ -57,12 +57,6 @@ export function HomePage({
         </div>
       ) : (
         <>
-          {loading && (
-            <div className="ab-api-status-banner" role="status" aria-live="polite">
-              <span>Syncing latest availability and prices from server…</span>
-            </div>
-          )}
-
           {sections.map((section) => {
             const sectionItems = items.filter((item) => item.sectionId === section.id);
             return (

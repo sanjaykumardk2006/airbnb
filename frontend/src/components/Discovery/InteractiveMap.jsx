@@ -68,8 +68,8 @@ function MapTile({ tx, ty, zoom, left, top }) {
   const [srcIdx, setSrcIdx] = useState(0);
   const sub = ['a', 'b', 'c'][Math.abs(tx + ty) % 3];
   const urls = [
-    `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${tx}/${ty}.png`,
     `https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`,
+    `https://${sub}.tile.openstreetmap.fr/hot/${zoom}/${tx}/${ty}.png`,
   ];
 
   if (srcIdx >= urls.length) return null;
@@ -95,7 +95,7 @@ function MapTile({ tx, ty, zoom, left, top }) {
 
 function clusterMarkers(items, zoom) {
   if (!items || items.length === 0) return [];
-  if (zoom >= 12) return items; // Show individual markers when zoomed in
+  if (zoom >= 12) return items;
 
   const clusters = [];
   const used = new Set();
@@ -105,9 +105,8 @@ function clusterMarkers(items, zoom) {
     const item1 = items[i];
     if (!item1.coords) continue;
 
-    let count = 1;
-    let latSum = item1.coords.lat;
-    let lngSum = item1.coords.lng;
+    const members = [item1];
+    used.add(i);
 
     for (let j = i + 1; j < items.length; j++) {
       if (used.has(j)) continue;
@@ -116,37 +115,26 @@ function clusterMarkers(items, zoom) {
 
       const latDiff = Math.abs(item1.coords.lat - item2.coords.lat);
       const lngDiff = Math.abs(item1.coords.lng - item2.coords.lng);
-      // Cluster if within ~200px at this zoom level (approximate)
-      if (latDiff < 0.02 && lngDiff < 0.02) {
-        count++;
-        latSum += item2.coords.lat;
-        lngSum += item2.coords.lng;
+      if (latDiff < 0.04 && lngDiff < 0.04) {
+        members.push(item2);
         used.add(j);
       }
     }
-    used.add(i);
 
-    clusters.push({
-      id: `cluster-${i}`,
-      coords: { lat: latSum / count, lng: lngSum / count },
-      pricePerNight:
-        items.filter((it) => it.id !== item1.id && it.pricePerNight).reduce((sum, it) => sum + it.pricePerNight, 0) / count || 0,
-      listingCount: count,
-    });
-  }
-
-  // Add remaining unclustered items
-  for (let i = 0; i < items.length; i++) {
-    if (!used.has(i)) {
-      const item = items[i];
-      if (item.coords) {
-        clusters.push({
-          id: `item-${item.id}`,
-          coords: item.coords,
-          pricePerNight: item.pricePerNight,
-          listingCount: 1,
-        });
-      }
+    if (members.length === 1) {
+      clusters.push(item1);
+    } else {
+      const avgLat = members.reduce((s, m) => s + m.coords.lat, 0) / members.length;
+      const avgLng = members.reduce((s, m) => s + m.coords.lng, 0) / members.length;
+      const avgPrice = Math.round(
+        members.reduce((s, m) => s + (m.pricePerNight || 0), 0) / members.length
+      );
+      clusters.push({
+        id: `cluster-${item1.id}`,
+        coords: { lat: avgLat, lng: avgLng },
+        pricePerNight: avgPrice,
+        listingCount: members.length,
+      });
     }
   }
 
@@ -368,7 +356,11 @@ export function InteractiveMap({
               }
             }}
           >
-            {isCluster ? `<span className="ab-map-cluster">${item.listingCount}</span>` : `{formatMoney(item.pricePerNight, currency)}`}
+            {isCluster ? (
+              <span className="ab-map-cluster">{item.listingCount}</span>
+            ) : (
+              formatMoney(item.pricePerNight, currency)
+            )}
           </button>
         );
       })}
@@ -436,7 +428,7 @@ export function InteractiveMap({
       </div>
 
       {/* Map Attribution */}
-      <div className="ab-map-attribution">© OpenStreetMap · CARTO</div>
+      <div className="ab-map-attribution">© OpenStreetMap contributors</div>
 
       {/* Floating Preview Card */}
       {pinnedItem && (
