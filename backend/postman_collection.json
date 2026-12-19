@@ -1,0 +1,263 @@
+{
+  "info": {
+    "name": "Airbnb India API",
+    "_postman_id": "a7f34e11-451b-4282-a8cf-airbnb-india",
+    "description": "Complete Postman collection for the Airbnb India full-stack REST API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "authToken", "value": "" },
+    { "key": "listingId", "value": "blr-1" },
+    { "key": "tripId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Signup",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Aarav Sharma\",\n  \"email\": \"aarav@example.com\",\n  \"password\": \"SecurePass@123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/signup"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"aarav@example.com\",\n  \"password\": \"SecurePass@123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Current User (/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Aarav S.\",\n  \"location\": \"Bengaluru, India\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/profile"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Listings & Map",
+      "item": [
+        {
+          "name": "List & Filter Stays",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings?pillar=homes&where=Bengaluru&minPrice=2000"
+          }
+        },
+        {
+          "name": "Get Listing Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/{{listingId}}"
+          }
+        },
+        {
+          "name": "Search Map Bounds",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/map/listings?pillar=homes&north=20&south=10&east=80&west=72"
+          }
+        },
+        {
+          "name": "Check Availability",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/availability?checkIn=2026-12-20&checkOut=2026-12-23"
+          }
+        },
+        {
+          "name": "Add Review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"city\": \"Bengaluru\",\n  \"text\": \"Clean apartment with fast Wi-Fi and smooth self check-in.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/reviews"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bookings & Payments",
+      "item": [
+        {
+          "name": "Compute Booking Quote",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingId\": \"{{listingId}}\",\n  \"checkIn\": \"2026-12-20\",\n  \"checkOut\": \"2026-12-22\",\n  \"guests\": 2,\n  \"paySchedule\": \"full\"\n}"
+            },
+            "url": "{{baseUrl}}/api/bookings/quote"
+          }
+        },
+        {
+          "name": "Payment Gateway Config",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/payments/config"
+          }
+        },
+        {
+          "name": "Create Payment Intent",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Idempotency-Key", "value": "idem-demo-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingId\": \"{{listingId}}\",\n  \"checkIn\": \"2026-12-20\",\n  \"checkOut\": \"2026-12-22\",\n  \"guests\": 2,\n  \"paymentMethod\": \"upi\",\n  \"upiId\": \"aarav@okaxis\",\n  \"paySchedule\": \"full\"\n}"
+            },
+            "url": "{{baseUrl}}/api/payments/intent"
+          }
+        },
+        {
+          "name": "Payment History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/payments/history"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host",
+      "item": [
+        {
+          "name": "Estimate Earnings",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/host/estimate?city=Bengaluru&nights=12"
+          }
+        },
+        {
+          "name": "Create Host Listing",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Sunlit Indiranagar Loft\",\n  \"city\": \"Bengaluru\",\n  \"neighborhood\": \"Indiranagar\",\n  \"pricePerNight\": 4200,\n  \"bedrooms\": 2,\n  \"guests\": 4\n}"
+            },
+            "url": "{{baseUrl}}/api/host/listings"
+          }
+        },
+        {
+          "name": "My Host Listings",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/host/listings"
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Resources & Support",
+      "item": [
+        {
+          "name": "Save Wishlist",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"wishlist\": [\"blr-1\", \"goa-1\"]\n}" },
+            "url": "{{baseUrl}}/api/user/wishlist"
+          }
+        },
+        {
+          "name": "Get Trips",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/user/trips"
+          }
+        },
+        {
+          "name": "Update Travel Budget",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"limitInr\": 65000\n}" },
+            "url": "{{baseUrl}}/api/user/budget"
+          }
+        },
+        {
+          "name": "Support Topics",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/support/topics"
+          }
+        }
+      ]
+    }
+  ]
+}

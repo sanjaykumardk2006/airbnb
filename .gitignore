@@ -2,6 +2,8 @@
 node_modules/
 dist/
 dist-ssr/
+build/
+.vite/
 
 # Environment & runtime data
 .env

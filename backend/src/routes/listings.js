@@ -12,7 +12,8 @@ import {
 } from '../data/catalog.js';
 import { FOOTER_INSPIRATION_TABS, SUGGESTED_DESTINATIONS } from '../data/destinations.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
-import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
+import { escapeRegExp, parseOptionalNumber } from '../utils/validate.js';
 
 function mergeListingReviews(listing, customReviewsMap) {
   const custom = customReviewsMap[listing.id] || [];
@@ -79,8 +80,9 @@ function filterAndSortListings(pool, customReviewsMap, searchParams) {
         }
       }
       if (where) {
-        const hay = `${item.city} ${item.neighborhood} ${item.title} ${item.fullTitle}`.toLowerCase();
-        if (!hay.includes(where)) return false;
+        const hay = `${item.city} ${item.neighborhood} ${item.title} ${item.fullTitle}`;
+        const safeRegex = new RegExp(escapeRegExp(where), 'i');
+        if (!safeRegex.test(hay)) return false;
       }
       if (category && category !== 'all' && !(item.category || []).includes(category)) return false;
       if (item.pricePerNight < minPrice || item.pricePerNight > maxPrice) return false;
@@ -136,6 +138,23 @@ export async function handleListingRoutes(req, res, url, db) {
   }
 
   if (req.method === 'GET' && (pathname === '/api/listings' || pathname === '/api/map/listings')) {
+    const numericChecks = [
+      parseOptionalNumber(searchParams.get('minPrice'), 'minPrice', { min: 0 }),
+      parseOptionalNumber(searchParams.get('maxPrice'), 'maxPrice', { min: 0 }),
+      parseOptionalNumber(searchParams.get('guests'), 'guests', { min: 0, max: 50 }),
+      parseOptionalNumber(searchParams.get('minBedrooms'), 'minBedrooms', { min: 0, max: 50 }),
+      parseOptionalNumber(searchParams.get('minBeds'), 'minBeds', { min: 0, max: 50 }),
+      parseOptionalNumber(searchParams.get('minBathrooms'), 'minBathrooms', { min: 0, max: 50 }),
+      parseOptionalNumber(searchParams.get('north'), 'north', { min: -90, max: 90 }),
+      parseOptionalNumber(searchParams.get('south'), 'south', { min: -90, max: 90 }),
+      parseOptionalNumber(searchParams.get('east'), 'east', { min: -180, max: 180 }),
+      parseOptionalNumber(searchParams.get('west'), 'west', { min: -180, max: 180 }),
+    ];
+    const invalidNumeric = numericChecks.find((c) => !c.valid);
+    if (invalidNumeric) {
+      return sendError(res, 400, invalidNumeric.error);
+    }
+
     const [customListings, customReviewsMap] = await Promise.all([
       db.getCustomListings(),
       db.getAllCustomReviews(),
@@ -188,7 +207,7 @@ export async function handleListingRoutes(req, res, url, db) {
     const user = await requireAuth(req, res, db);
     if (!user) return true;
 
-    const listingId = decodeURIComponent(reviewMatch[1]);
+    const listingId = safeDecodeParam(reviewMatch[1]);
     const customListings = await db.getCustomListings();
     const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
     if (!target) {
@@ -218,7 +237,7 @@ export async function handleListingRoutes(req, res, url, db) {
 
   const reportMatch = pathname.match(/^\/api\/listings\/([^/]+)\/report$/);
   if (req.method === 'POST' && reportMatch) {
-    const listingId = decodeURIComponent(reportMatch[1]);
+    const listingId = safeDecodeParam(reportMatch[1]);
     const customListings = await db.getCustomListings();
     const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
     if (!target) {
@@ -244,7 +263,7 @@ export async function handleListingRoutes(req, res, url, db) {
 
   const singleMatch = pathname.match(/^\/api\/listings\/([^/]+)$/);
   if (req.method === 'GET' && singleMatch) {
-    const listingId = decodeURIComponent(singleMatch[1]);
+    const listingId = safeDecodeParam(singleMatch[1]);
     const [customListings, customReviews] = await Promise.all([
       db.getCustomListings(),
       db.getCustomReviews(listingId),

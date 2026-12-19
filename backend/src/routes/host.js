@@ -1,5 +1,5 @@
 import { requireAuth } from '../middleware/auth.js';
-import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 
 const CITY_RATES = {
   Bengaluru: { nightly: 4100, lat: 12.9716, lng: 77.5946, sectionId: 'bengaluru' },
@@ -122,7 +122,7 @@ export async function handleHostRoutes(req, res, url, db) {
   if (hostListingMatch) {
     const user = await requireAuth(req, res, db);
     if (!user) return true;
-    const listingId = decodeURIComponent(hostListingMatch[1]);
+    const listingId = safeDecodeParam(hostListingMatch[1]);
 
     if (req.method === 'PATCH') {
       const body = await readJsonBody(req);

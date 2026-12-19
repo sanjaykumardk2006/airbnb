@@ -78,6 +78,9 @@ export function ListingDetailPage({
   const [showReserveCal, setShowReserveCal] = useState(false);
   const [isAvailable, setIsAvailable] = useState(true);
   const [serverQuote, setServerQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteRetryNonce, setQuoteRetryNonce] = useState(0);
 
   const [checkIn, setCheckIn] = useState(initialCheckIn || new Date(2026, 11, 12));
   const [checkOut, setCheckOut] = useState(
@@ -104,36 +107,52 @@ export function ListingDetailPage({
     const stayCheck = listing.pillar === 'homes';
     const nightCount = stayCheck ? computeNights(checkIn, checkOut, listing.nights || 2) : 1;
 
-    bookingsApi
-      .quote({
-        listingId: listing.id,
-        listing,
-        checkIn: stayCheck ? checkInIso : undefined,
-        checkOut: stayCheck ? checkOutIso : undefined,
-        nights: nightCount,
-        guests: guestCount,
-        paySchedule: 'full',
-      })
-      .then((res) => {
-        if (cancelled) return;
-        if (res.quote) setServerQuote(res.quote);
-        if (res.availability) setIsAvailable(Boolean(res.availability.available));
-      })
-      .catch(() => {
-        if (stayCheck && checkInIso && checkOutIso) {
-          listingsApi
-            .checkAvailability(listing.id, { checkIn: checkInIso, checkOut: checkOutIso })
-            .then((av) => {
-              if (!cancelled) setIsAvailable(Boolean(av.available));
-            })
-            .catch(() => {});
-        }
-      });
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setQuoteLoading(true);
+      setQuoteError('');
+
+      bookingsApi
+        .quote({
+          listingId: listing.id,
+          listing,
+          checkIn: stayCheck ? checkInIso : undefined,
+          checkOut: stayCheck ? checkOutIso : undefined,
+          nights: nightCount,
+          guests: guestCount,
+          paySchedule: 'full',
+        })
+        .then((res) => {
+          if (cancelled) return;
+          if (res.quote) setServerQuote(res.quote);
+          if (res.availability) setIsAvailable(Boolean(res.availability.available));
+        })
+        .catch((err) => {
+          if (stayCheck && checkInIso && checkOutIso) {
+            listingsApi
+              .checkAvailability(listing.id, { checkIn: checkInIso, checkOut: checkOutIso })
+              .then((av) => {
+                if (!cancelled) setIsAvailable(Boolean(av.available));
+              })
+              .catch(() => {
+                if (!cancelled) {
+                  setQuoteError(err.message || 'Could not refresh live pricing from server.');
+                }
+              });
+          } else if (!cancelled) {
+            setQuoteError(err.message || 'Could not refresh live pricing from server.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setQuoteLoading(false);
+        });
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [listing, checkIn, checkOut, checkInIso, checkOutIso, guestCount]);
+  }, [listing, checkIn, checkOut, checkInIso, checkOutIso, guestCount, quoteRetryNonce]);
 
   useEffect(() => {
     function onKey(e) {
@@ -582,6 +601,25 @@ export function ListingDetailPage({
                       onClick={() => setShowReserveCal(false)}
                     >
                       Close calendar
+                    </button>
+                  </div>
+                )}
+
+                {quoteLoading && (
+                  <p className="ab-reserve-note" style={{ marginBottom: 8 }}>
+                    Checking availability &amp; GST quote…
+                  </p>
+                )}
+
+                {quoteError && (
+                  <div className="ab-auth-error" role="alert" style={{ marginBottom: 10 }}>
+                    <span>{quoteError} </span>
+                    <button
+                      type="button"
+                      className="ab-reset-link"
+                      onClick={() => setQuoteRetryNonce((n) => n + 1)}
+                    >
+                      Retry
                     </button>
                   </div>
                 )}

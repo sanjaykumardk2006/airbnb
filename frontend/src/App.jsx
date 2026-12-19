@@ -53,6 +53,41 @@ const DEFAULT_FILTERS = {
   hostLanguages: [],
 };
 
+function parseRouteFromLocation() {
+  if (typeof window === 'undefined') {
+    return { page: 'discovery', pillar: 'homes', listingId: null };
+  }
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const listingMatch = path.match(/^\/listings\/([^/]+)$/);
+  if (listingMatch) {
+    let listingId = listingMatch[1];
+    try {
+      listingId = decodeURIComponent(listingId);
+    } catch {
+      // Keep raw id fallback if malformed
+    }
+    return { page: 'discovery', pillar: 'homes', listingId };
+  }
+  if (path === '/experiences') return { page: 'discovery', pillar: 'experiences', listingId: null };
+  if (path === '/services') return { page: 'discovery', pillar: 'services', listingId: null };
+  if (path === '/search') return { page: 'results', pillar: 'homes', listingId: null };
+  if (path === '/wishlists') return { page: 'wishlists', pillar: 'homes', listingId: null };
+  if (path === '/trips') return { page: 'trips', pillar: 'homes', listingId: null };
+  if (path === '/cost-manager') return { page: 'cost', pillar: 'homes', listingId: null };
+  return { page: 'discovery', pillar: 'homes', listingId: null };
+}
+
+function buildPathForState({ selectedListing, activePage, activePillar }) {
+  if (selectedListing?.id) return `/listings/${encodeURIComponent(selectedListing.id)}`;
+  if (activePage === 'wishlists') return '/wishlists';
+  if (activePage === 'trips') return '/trips';
+  if (activePage === 'cost') return '/cost-manager';
+  if (activePage === 'results') return '/search';
+  if (activePillar === 'experiences') return '/experiences';
+  if (activePillar === 'services') return '/services';
+  return '/';
+}
+
 function AirbnbShell() {
   const {
     currency,
@@ -100,9 +135,12 @@ function AirbnbShell() {
 
   const isScrolled = useScrollCompact(120, 24);
 
+  const initialRoute = useMemo(() => parseRouteFromLocation(), []);
   const [catalog, setCatalog] = useState(ALL_LISTINGS);
-  const [activePillar, setActivePillar] = useState('homes'); // 'homes' | 'experiences' | 'services'
-  const [activePage, setActivePage] = useState('discovery'); // 'discovery' | 'results' | 'wishlists' | 'trips' | 'cost'
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
+  const [activePillar, setActivePillar] = useState(initialRoute.pillar); // 'homes' | 'experiences' | 'services'
+  const [activePage, setActivePage] = useState(initialRoute.page); // 'discovery' | 'results' | 'wishlists' | 'trips' | 'cost'
 
   const [searchState, setSearchState] = useState({
     where: '',
@@ -115,29 +153,94 @@ function AirbnbShell() {
   const [activeCategory, setActiveCategory] = useState('all');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
-  const [selectedListing, setSelectedListing] = useState(null);
+  const [selectedListing, setSelectedListing] = useState(() =>
+    initialRoute.listingId
+      ? ALL_LISTINGS.find((x) => x.id === initialRoute.listingId) || null
+      : null
+  );
+  const [deepLinkLoading, setDeepLinkLoading] = useState(() =>
+    Boolean(initialRoute.listingId && !ALL_LISTINGS.some((x) => x.id === initialRoute.listingId))
+  );
+  const [deepLinkError, setDeepLinkError] = useState('');
   const [bookingDraft, setBookingDraft] = useState(null);
   const [wishlistTarget, setWishlistTarget] = useState(null);
   const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'notifications' | 'account' | 'help'
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [toast, setToast] = useState(null);
 
+  const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true);
+    setCatalogError('');
+    try {
+      const res = await listingsApi.getAll();
+      if (Array.isArray(res.listings) && res.listings.length > 0) {
+        setCatalog(res.listings);
+      }
+    } catch (err) {
+      setCatalogError(err.message || 'Unable to sync latest listings from the backend server.');
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadCatalog();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadCatalog]);
+
+  useEffect(() => {
+    if (!initialRoute.listingId) return undefined;
     let active = true;
     listingsApi
-      .getAll()
+      .getById(initialRoute.listingId)
       .then((res) => {
-        if (active && Array.isArray(res.listings) && res.listings.length > 0) {
-          setCatalog(res.listings);
+        if (!active) return;
+        if (res.listing) {
+          setSelectedListing(res.listing);
+          setDeepLinkError('');
         }
       })
-      .catch(() => {
-        // Offline / frontend-only fallback already initialized via ALL_LISTINGS
+      .catch((err) => {
+        if (!active) return;
+        if (!ALL_LISTINGS.some((x) => x.id === initialRoute.listingId)) {
+          setDeepLinkError(err.message || 'This listing could not be found.');
+        }
+      })
+      .finally(() => {
+        if (active) setDeepLinkLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialRoute.listingId]);
+
+  useEffect(() => {
+    if (deepLinkLoading || deepLinkError) return;
+    const nextPath = buildPathForState({ selectedListing, activePage, activePillar });
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+  }, [selectedListing, activePage, activePillar, deepLinkLoading, deepLinkError]);
+
+  useEffect(() => {
+    function onPopState() {
+      const route = parseRouteFromLocation();
+      setActivePage(route.page);
+      setActivePillar(route.pillar);
+      if (route.listingId) {
+        const match = catalog.find((x) => x.id === route.listingId) || null;
+        setSelectedListing(match);
+        setDeepLinkError(match ? '' : 'Listing not found.');
+      } else {
+        setSelectedListing(null);
+        setDeepLinkError('');
+      }
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [catalog]);
 
   function showToast(message) {
     setToast(message);
@@ -464,6 +567,9 @@ function AirbnbShell() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             showTotalWithTaxes={showTotalWithTaxes}
+            loading={catalogLoading}
+            error={catalogError}
+            onRetry={loadCatalog}
           />
         )}
       </main>
@@ -502,6 +608,34 @@ function AirbnbShell() {
           else openAuth('login');
         }}
       />
+
+      {(deepLinkLoading || deepLinkError) && !selectedListing && (
+        <div className="ab-detail-overlay" role="dialog" aria-modal="true" aria-label="Listing lookup">
+          <div className="ab-container ab-page-shell" style={{ paddingTop: 48 }}>
+            {deepLinkLoading ? (
+              <div className="ab-empty-results">
+                <h3>Loading listing details…</h3>
+                <p>Fetching verified stay details and availability from server.</p>
+              </div>
+            ) : (
+              <div className="ab-empty-results">
+                <h3>Listing not found</h3>
+                <p>{deepLinkError}</p>
+                <button
+                  type="button"
+                  className="ab-btn-dark"
+                  onClick={() => {
+                    setDeepLinkError('');
+                    resetToHome();
+                  }}
+                >
+                  Back to Explore
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {selectedListing && (
         <ListingDetailPage

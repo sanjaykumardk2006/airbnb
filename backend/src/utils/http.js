@@ -15,6 +15,16 @@ function stripUnsafeKeys(value) {
   return value;
 }
 
+export function safeDecodeParam(raw) {
+  try {
+    return decodeURIComponent(String(raw || ''));
+  } catch {
+    const err = new Error('Malformed URL parameter.');
+    err.statusCode = 400;
+    throw err;
+  }
+}
+
 export function applyCors(req, res) {
   const allowedList = config.corsOrigin
     .split(',')
@@ -50,7 +60,12 @@ export function sendJson(res, statusCode, data) {
 }
 
 export function sendError(res, statusCode, message, details = null) {
-  const payload = details ? { error: message, details } : { error: message };
+  const payload = {
+    ok: false,
+    statusCode,
+    error: message,
+    ...(details ? { details } : {}),
+  };
   return sendJson(res, statusCode, payload);
 }
 

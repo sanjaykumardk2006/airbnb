@@ -10,6 +10,7 @@ import { handleSupportRoutes } from './routes/support.js';
 import { handleUpdateRoutes } from './routes/updates.js';
 import { handleUserRoutes } from './routes/user.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
+import { errorHandler } from './middleware/errorHandler.js';
 import { applySecurityHeaders } from './middleware/security.js';
 import { applyCors, sendError, sendJson } from './utils/http.js';
 
@@ -100,9 +101,7 @@ export function createApp({
 
       return sendError(res, 404, `Route not found: ${req.method} ${pathname}`);
     } catch (err) {
-      if (res.writableEnded) return;
-      const status = err.statusCode || 500;
-      return sendError(res, status, err.message || 'Internal server error');
+      return errorHandler(err, req, res);
     }
   });
 

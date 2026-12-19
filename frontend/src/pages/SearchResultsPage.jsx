@@ -26,46 +26,62 @@ export function SearchResultsPage({
   const [sortBy, setSortBy] = useState('relevance');
   const [mapBounds, setMapBounds] = useState(null);
   const [serverMapState, setServerMapState] = useState(null);
+  const [mapLoading, setMapLoading] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
 
   useEffect(() => {
     if (!mapBounds) return undefined;
     let cancelled = false;
-    mapApi
-      .searchBounds({
-        pillar: activePillar,
-        where: locationLabel && locationLabel !== activeCategory ? locationLabel : undefined,
-        category: activeCategory && activeCategory !== 'all' ? activeCategory : undefined,
-        minPrice: filters.minPrice > 1500 ? filters.minPrice : undefined,
-        maxPrice: filters.maxPrice < 20000 ? filters.maxPrice : undefined,
-        propertyType: filters.propertyType !== 'Any type' ? filters.propertyType : undefined,
-        amenities: filters.amenities?.length ? filters.amenities.join(',') : undefined,
-        instantBook: filters.instantBook ? 'true' : undefined,
-        selfCheckIn: filters.selfCheckIn ? 'true' : undefined,
-        allowsPets: filters.allowsPets ? 'true' : undefined,
-        freeCancellation: filters.freeCancellation ? 'true' : undefined,
-        guestFavourite: filters.guestFavouriteOnly ? 'true' : undefined,
-        isLuxeOnly: filters.isLuxeOnly ? 'true' : undefined,
-        sort: sortBy === 'relevance' ? undefined : sortBy,
-        north: mapBounds.north,
-        south: mapBounds.south,
-        east: mapBounds.east,
-        west: mapBounds.west,
-      })
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.listings)) {
-          setServerMapState({
-            bounds: mapBounds,
-            listings: res.listings,
-            summary: res.viewportSummary || null,
-          });
-        }
-      })
-      .catch(() => {});
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setMapLoading(true);
+      setMapError('');
+      mapApi
+        .searchBounds({
+          pillar: activePillar,
+          where: locationLabel && locationLabel !== activeCategory ? locationLabel : undefined,
+          category: activeCategory && activeCategory !== 'all' ? activeCategory : undefined,
+          minPrice: filters.minPrice > 1500 ? filters.minPrice : undefined,
+          maxPrice: filters.maxPrice < 20000 ? filters.maxPrice : undefined,
+          propertyType: filters.propertyType !== 'Any type' ? filters.propertyType : undefined,
+          amenities: filters.amenities?.length ? filters.amenities.join(',') : undefined,
+          instantBook: filters.instantBook ? 'true' : undefined,
+          selfCheckIn: filters.selfCheckIn ? 'true' : undefined,
+          allowsPets: filters.allowsPets ? 'true' : undefined,
+          freeCancellation: filters.freeCancellation ? 'true' : undefined,
+          guestFavourite: filters.guestFavouriteOnly ? 'true' : undefined,
+          isLuxeOnly: filters.isLuxeOnly ? 'true' : undefined,
+          sort: sortBy === 'relevance' ? undefined : sortBy,
+          north: mapBounds.north,
+          south: mapBounds.south,
+          east: mapBounds.east,
+          west: mapBounds.west,
+        })
+        .then((res) => {
+          if (!cancelled && Array.isArray(res.listings)) {
+            setServerMapState({
+              bounds: mapBounds,
+              listings: res.listings,
+              summary: res.viewportSummary || null,
+            });
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setMapError(err.message || 'Unable to load listings for this map area.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setMapLoading(false);
+        });
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [mapBounds, activePillar, locationLabel, activeCategory, filters, sortBy]);
+  }, [mapBounds, activePillar, locationLabel, activeCategory, filters, sortBy, mapRetryNonce]);
 
   const activeServerMap = mapBounds && serverMapState?.bounds === mapBounds ? serverMapState : null;
 
@@ -209,9 +225,28 @@ export function SearchResultsPage({
           </select>
         </div>
 
+        {mapLoading && (
+          <div className="ab-api-status-banner" role="status" aria-live="polite">
+            <span>Updating map results…</span>
+          </div>
+        )}
+
+        {mapError && (
+          <div className="ab-api-status-banner is-error" role="alert">
+            <span>{mapError}</span>
+            <button
+              type="button"
+              className="ab-api-retry-btn"
+              onClick={() => setMapRetryNonce((n) => n + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {visibleItems.length === 0 ? (
           <div className="ab-empty-results">
-            <h3>No places in this map view or filter set</h3>
+            <h3>No results</h3>
             <p>
               Zoom out on the map, clear the map area, or adjust your filters to see more stays.
             </p>

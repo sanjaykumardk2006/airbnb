@@ -1,5 +1,5 @@
 import { ALL_LISTINGS } from '../data/catalog.js';
-import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { calculateBookingQuote } from '../utils/pricing.js';
 import { validateDateRange } from '../utils/validate.js';
 
@@ -8,7 +8,7 @@ export async function handleBookingRoutes(req, res, url, db) {
 
   const availMatch = pathname.match(/^\/api\/listings\/([^/]+)\/availability$/);
   if (req.method === 'GET' && availMatch) {
-    const listingId = decodeURIComponent(availMatch[1]);
+    const listingId = safeDecodeParam(availMatch[1]);
     const checkIn = searchParams.get('checkIn') || '';
     const checkOut = searchParams.get('checkOut') || '';
     if (checkIn && checkOut) {

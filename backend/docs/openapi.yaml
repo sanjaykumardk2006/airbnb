@@ -1,0 +1,392 @@
+openapi: 3.0.3
+info:
+  title: Airbnb India Full-Stack API
+  version: 1.0.0
+  description: REST API for Airbnb India listings, search, map bounds, JWT auth, Stripe-ready INR payments, host management, trips, wishlists, notifications, and GST budget tracking.
+servers:
+  - url: http://localhost:5000
+    description: Local development server
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [ok, statusCode, error]
+      properties:
+        ok:
+          type: boolean
+          example: false
+        statusCode:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Invalid request payload.
+paths:
+  /api/health:
+    get:
+      summary: Service & database health check
+      responses:
+        '200':
+          description: Service healthy
+        '503':
+          description: Database unavailable
+  /api/auth/signup:
+    post:
+      summary: Register a new user account
+      responses:
+        '201': { description: Account created with JWT }
+        '400': { description: Validation error }
+        '409': { description: Email or phone already exists }
+  /api/auth/login:
+    post:
+      summary: Authenticate with email/phone and password
+      responses:
+        '200': { description: Authenticated with JWT and user state }
+        '400': { description: Missing credentials }
+        '401': { description: Invalid credentials }
+  /api/auth/me:
+    get:
+      summary: Fetch authenticated user profile and saved resources
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: User profile and resources }
+        '401': { description: Unauthorized }
+  /api/auth/profile:
+    patch:
+      summary: Update profile details
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Updated profile }
+        '400': { description: Validation error }
+        '401': { description: Unauthorized }
+  /api/auth/change-password:
+    post:
+      summary: Change current account password
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Password updated }
+        '401': { description: Invalid current password or token }
+  /api/auth/logout:
+    post:
+      summary: Revoke current JWT session token
+      responses:
+        '200': { description: Logged out }
+  /api/destinations:
+    get:
+      summary: Suggested destinations and footer inspiration tabs
+      responses:
+        '200': { description: Destinations list }
+  /api/listings:
+    get:
+      summary: Search and filter stays, experiences, and services
+      parameters:
+        - in: query
+          name: pillar
+          schema: { type: string, enum: [homes, experiences, services] }
+        - in: query
+          name: where
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: minPrice
+          schema: { type: number }
+        - in: query
+          name: maxPrice
+          schema: { type: number }
+        - in: query
+          name: guests
+          schema: { type: integer }
+      responses:
+        '200': { description: Matching listings }
+        '400': { description: Invalid query parameter }
+  /api/listings/{id}:
+    get:
+      summary: Get single listing details and merged reviews
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Listing object }
+        '404': { description: Listing not found }
+  /api/listings/{id}/availability:
+    get:
+      summary: Check date-range availability for a listing
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: checkIn
+          schema: { type: string, format: date }
+        - in: query
+          name: checkOut
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Availability status }
+        '400': { description: Invalid date range }
+  /api/listings/{id}/reviews:
+    post:
+      summary: Submit a verified review for a listing
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Review added }
+        '400': { description: Invalid rating or text }
+        '401': { description: Unauthorized }
+        '404': { description: Listing not found }
+  /api/listings/{id}/report:
+    post:
+      summary: Report a listing for trust and safety review
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Report filed }
+        '404': { description: Listing not found }
+  /api/map/listings:
+    get:
+      summary: Fetch listings inside map viewport bounds with summary stats
+      responses:
+        '200': { description: Viewport listings and price summary }
+        '400': { description: Invalid bounds }
+  /api/bookings/quote:
+    post:
+      summary: Compute itemized INR + GST booking quote and availability
+      responses:
+        '200': { description: Booking quote }
+        '400': { description: Invalid parameters }
+        '404': { description: Listing not found }
+  /api/payments/config:
+    get:
+      summary: Public payment gateway capabilities
+      responses:
+        '200': { description: Gateway configuration }
+  /api/payments/intent:
+    post:
+      summary: Create server-priced idempotent payment intent
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Intent created }
+        '400': { description: Validation error }
+        '401': { description: Unauthorized }
+        '409': { description: Selected dates already reserved }
+  /api/payments/confirm:
+    post:
+      summary: Confirm payment intent and issue confirmed reservation
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Payment captured and trip created }
+        '400': { description: Mismatch or invalid payload }
+        '404': { description: Intent not found }
+  /api/payments/trips/{tripId}/settle:
+    post:
+      summary: Settle remaining balance for a split-pay reservation
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: tripId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Balance settled }
+        '404': { description: Reservation not found }
+  /api/payments/history:
+    get:
+      summary: List user payment records
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Payment ledger }
+  /api/host/estimate:
+    get:
+      summary: Estimate monthly hosting income by Indian city
+      responses:
+        '200': { description: Monthly earnings estimate }
+  /api/host/listings:
+    get:
+      summary: List properties created by authenticated host
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Host listings }
+    post:
+      summary: Publish a new stay listing
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Listing published }
+        '400': { description: Validation error }
+  /api/host/listings/{id}:
+    patch:
+      summary: Update an owned host listing
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Updated listing }
+        '403': { description: Forbidden (not owner) }
+        '404': { description: Listing not found }
+    delete:
+      summary: Delete an owned host listing
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Listing removed }
+        '403': { description: Forbidden (not owner) }
+        '404': { description: Listing not found }
+  /api/host/earnings:
+    get:
+      summary: Host earnings summary
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Earnings breakdown }
+  /api/user/wishlist:
+    get:
+      summary: Get saved listing IDs
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Wishlist array } }
+    put:
+      summary: Replace saved listing IDs
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updated wishlist } }
+  /api/user/collections:
+    get:
+      summary: Get wishlist collections
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Collections array } }
+    put:
+      summary: Replace wishlist collections
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updated collections } }
+  /api/user/trips:
+    get:
+      summary: Get user reservations
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Trips array } }
+    post:
+      summary: Create a booking directly
+      security: [{ bearerAuth: [] }]
+      responses: { '201': { description: Trip created } }
+  /api/user/trips/{id}/receipt:
+    get:
+      summary: Generate SAC 996311 GST invoice for a trip
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: GST invoice }
+        '404': { description: Reservation not found }
+  /api/user/trips/{id}/cancel:
+    patch:
+      summary: Cancel a confirmed trip
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Cancelled trip }
+        '404': { description: Reservation not found }
+  /api/user/notifications:
+    get:
+      summary: Get user notifications
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Notifications list } }
+  /api/user/notifications/read-all:
+    post:
+      summary: Mark all notifications read
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updated notifications } }
+  /api/user/notifications/{id}/read:
+    patch:
+      summary: Mark a single notification read
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses: { '200': { description: Updated notifications } }
+  /api/user/notifications/{id}:
+    delete:
+      summary: Delete a notification
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses: { '200': { description: Updated notifications } }
+  /api/user/budget:
+    get:
+      summary: Get travel budget and default GSTIN
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Budget settings } }
+    put:
+      summary: Update travel budget and default GSTIN
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updated budget } }
+  /api/user/preferences:
+    get:
+      summary: Get currency and language preferences
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Preferences object } }
+    put:
+      summary: Update currency and language preferences
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updated preferences } }
+  /api/user/messages:
+    get:
+      summary: Get host message threads
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Message threads } }
+    post:
+      summary: Send a message to a listing host
+      security: [{ bearerAuth: [] }]
+      responses: { '201': { description: Message sent } }
+  /api/user/updates:
+    get:
+      summary: Snapshot of unread notifications and reservation count
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Updates snapshot } }
+  /api/user/updates/sync:
+    post:
+      summary: Sync price-drop alerts
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Synced alerts } }
+  /api/support/topics:
+    get:
+      summary: Help Centre topics and India helpline
+      responses: { '200': { description: Support topics } }
+  /api/support/tickets:
+    get:
+      summary: List user support tickets
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Tickets array } }
+    post:
+      summary: Submit a support ticket
+      responses: { '201': { description: Ticket created } }

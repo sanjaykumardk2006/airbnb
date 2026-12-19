@@ -9,6 +9,14 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function handleAuthRoutes(req, res, pathname, db) {
   if (req.method === 'POST' && pathname === '/api/auth/signup') {
     const body = await readJsonBody(req);
+    if (
+      (body.name !== undefined && typeof body.name !== 'string') ||
+      (body.email !== undefined && body.email !== null && typeof body.email !== 'string') ||
+      (body.phone !== undefined && body.phone !== null && typeof body.phone !== 'string') ||
+      (body.password !== undefined && typeof body.password !== 'string')
+    ) {
+      return sendError(res, 400, 'Invalid field types in signup payload.');
+    }
     const name = String(body.name || '').trim();
     const email = normalizeEmail(body.email);
     const phone = normalizePhone(body.phone);
@@ -44,7 +52,14 @@ export async function handleAuthRoutes(req, res, pathname, db) {
 
   if (req.method === 'POST' && pathname === '/api/auth/login') {
     const body = await readJsonBody(req);
-    const identifier = String(body.identifier || body.email || body.phone || '').trim();
+    const rawId = body.identifier ?? body.email ?? body.phone;
+    if (
+      (rawId !== undefined && typeof rawId !== 'string') ||
+      (body.password !== undefined && typeof body.password !== 'string')
+    ) {
+      return sendError(res, 400, 'Email/phone and password must be valid text values.');
+    }
+    const identifier = String(rawId || '').trim();
     const password = String(body.password || '');
 
     if (!identifier || !password) {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { ALL_LISTINGS } from '../data/catalog.js';
 import { requireAuth } from '../middleware/auth.js';
-import { readJsonBody, readRawBody, sendError, sendJson } from '../utils/http.js';
+import { readJsonBody, readRawBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { calculateBookingQuote } from '../utils/pricing.js';
 import {
   createStripePaymentIntent,
@@ -338,7 +338,7 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
 
   const settleMatch = pathname.match(/^\/api\/payments\/trips\/([^/]+)\/settle$/);
   if (req.method === 'POST' && settleMatch) {
-    const tripId = decodeURIComponent(settleMatch[1]);
+    const tripId = safeDecodeParam(settleMatch[1]);
     const body = await readJsonBody(req);
     const paymentMethod = String(body.paymentMethod || 'upi').toLowerCase();
     let methodDetail = 'Verified UPI / Bank';

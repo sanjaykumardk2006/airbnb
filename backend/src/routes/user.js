@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { ALL_LISTINGS } from '../data/catalog.js';
 import { requireAuth } from '../middleware/auth.js';
-import { readJsonBody, sendError, sendJson } from '../utils/http.js';
+import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { buildGstReceipt, calculateBookingQuote } from '../utils/pricing.js';
 import { validateDateRange, validateGstin, validateUpiId } from '../utils/validate.js';
 
@@ -113,7 +113,7 @@ export async function handleUserRoutes(req, res, pathname, db) {
 
   const receiptMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/receipt$/);
   if (req.method === 'GET' && receiptMatch) {
-    const tripId = decodeURIComponent(receiptMatch[1]);
+    const tripId = safeDecodeParam(receiptMatch[1]);
     const trip = await db.getTripById(user.id, tripId);
     if (!trip) {
       return sendError(res, 404, 'Reservation not found.');
@@ -123,7 +123,7 @@ export async function handleUserRoutes(req, res, pathname, db) {
 
   const cancelMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/cancel$/);
   if (req.method === 'PATCH' && cancelMatch) {
-    const tripId = decodeURIComponent(cancelMatch[1]);
+    const tripId = safeDecodeParam(cancelMatch[1]);
     const result = await db.cancelTrip(user.id, tripId);
     return sendJson(res, 200, result);
   }
@@ -141,14 +141,14 @@ export async function handleUserRoutes(req, res, pathname, db) {
 
   const readNotifMatch = pathname.match(/^\/api\/user\/notifications\/([^/]+)\/read$/);
   if (req.method === 'PATCH' && readNotifMatch) {
-    const notifId = decodeURIComponent(readNotifMatch[1]);
+    const notifId = safeDecodeParam(readNotifMatch[1]);
     const notifications = await db.markNotificationRead(user.id, notifId);
     return sendJson(res, 200, { notifications });
   }
 
   const deleteNotifMatch = pathname.match(/^\/api\/user\/notifications\/([^/]+)$/);
   if (req.method === 'DELETE' && deleteNotifMatch) {
-    const notifId = decodeURIComponent(deleteNotifMatch[1]);
+    const notifId = safeDecodeParam(deleteNotifMatch[1]);
     const notifications = await db.deleteNotification(user.id, notifId);
     return sendJson(res, 200, { notifications });
   }

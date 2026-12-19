@@ -2,6 +2,21 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const UPI_RE = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z]{2,32}$/;
 export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
+export function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function parseOptionalNumber(raw, fieldName, { min = -Infinity, max = Infinity } = {}) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { valid: true, value: null };
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) {
+    return { valid: false, error: `Invalid ${fieldName} parameter.` };
+  }
+  return { valid: true, value: num };
+}
+
 export function validateEmail(email) {
   return typeof email === 'string' && EMAIL_RE.test(email.trim().toLowerCase());
 }

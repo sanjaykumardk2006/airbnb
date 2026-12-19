@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createApp } from '../src/app.js';
+
+async function startEphemeralServer() {
+  const { server, db } = createApp({ storageMode: 'memory' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return {
+    baseUrl,
+    close: async () => {
+      await db.close();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+async function jsonReq(baseUrl, path, { method = 'GET', token = '', body, headers = {} } = {}) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+test('health, listings filters, malformed input validation, and central error shape', async () => {
+  const ctx = await startEphemeralServer();
+  try {
+    const health = await jsonReq(ctx.baseUrl, '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.data.ok, true);
+    assert.equal(health.data.storageMode, 'memory');
+
+    const listings = await jsonReq(ctx.baseUrl, '/api/listings?pillar=homes&where=Bengaluru');
+    assert.equal(listings.status, 200);
+    assert.ok(listings.data.listings.length > 0);
+
+    // Regex metacharacters in query should be escaped safely instead of throwing 500
+    const regexQuery = await jsonReq(ctx.baseUrl, '/api/listings?where=%5Binvalid(');
+    assert.equal(regexQuery.status, 200);
+    assert.deepEqual(regexQuery.data.listings, []);
+
+    // Invalid numeric filter returns consistent 400 error JSON
+    const badPrice = await jsonReq(ctx.baseUrl, '/api/listings?minPrice=not-a-number');
+    assert.equal(badPrice.status, 400);
+    assert.equal(badPrice.data.ok, false);
+    assert.equal(badPrice.data.statusCode, 400);
+    assert.ok(badPrice.data.error);
+
+    // Unknown listing ID returns 404
+    const missingListing = await jsonReq(ctx.baseUrl, '/api/listings/does-not-exist');
+    assert.equal(missingListing.status, 404);
+    assert.equal(missingListing.data.ok, false);
+
+    // Malformed percent encoding returns 400 instead of 500
+    const badParam = await jsonReq(ctx.baseUrl, '/api/listings/%E0%A4%A');
+    assert.equal(badParam.status, 400);
+    assert.equal(badParam.data.ok, false);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('auth lifecycle, private route protection, host ownership, and end-to-end payment booking', async () => {
+  const ctx = await startEphemeralServer();
+  try {
+    // Unauthenticated access to private route must return 401
+    const unauth = await jsonReq(ctx.baseUrl, '/api/user/trips');
+    assert.equal(unauth.status, 401);
+    assert.equal(unauth.data.ok, false);
+
+    // Reject NoSQL-like object payloads in auth
+    const badSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
+      method: 'POST',
+      body: { name: 'Test User', email: { $ne: '' }, password: 'Password123' },
+    });
+    assert.equal(badSignup.status, 400);
+
+    // Signup user A (ephemeral in-memory account only)
+    const signupA = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Riya Verma',
+        email: 'riya.test@example.com',
+        password: 'Password123!',
+      },
+    });
+    assert.equal(signupA.status, 201);
+    assert.ok(signupA.data.token);
+    const tokenA = signupA.data.token;
+
+    // Duplicate email returns 409
+    const dupSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Riya Copy',
+        email: 'riya.test@example.com',
+        password: 'Password123!',
+      },
+    });
+    assert.equal(dupSignup.status, 409);
+
+    // Host creates a listing
+    const createdHost = await jsonReq(ctx.baseUrl, '/api/host/listings', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        title: 'Heritage Courtyard Studio',
+        city: 'Jaipur',
+        neighborhood: 'C-Scheme',
+        pricePerNight: 3800,
+        bedrooms: 1,
+        guests: 2,
+      },
+    });
+    assert.equal(createdHost.status, 201);
+    const hostListingId = createdHost.data.listing.id;
+
+    // Signup user B and verify ownership enforcement (403)
+    const signupB = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Kabir Mehta',
+        email: 'kabir.test@example.com',
+        password: 'Password123!',
+      },
+    });
+    const tokenB = signupB.data.token;
+
+    const forbiddenPatch = await jsonReq(ctx.baseUrl, `/api/host/listings/${hostListingId}`, {
+      method: 'PATCH',
+      token: tokenB,
+      body: { pricePerNight: 9999 },
+    });
+    assert.equal(forbiddenPatch.status, 403);
+
+    // Payment intent + confirm booking flow
+    const intentRes = await jsonReq(ctx.baseUrl, '/api/payments/intent', {
+      method: 'POST',
+      token: tokenB,
+      headers: { 'Idempotency-Key': 'test-idem-key-1' },
+      body: {
+        listingId: 'blr-1',
+        checkIn: '2026-12-24',
+        checkOut: '2026-12-26',
+        guests: 2,
+        paymentMethod: 'upi',
+        upiId: 'kabir@okicici',
+        paySchedule: 'full',
+      },
+    });
+    assert.equal(intentRes.status, 201);
+    assert.ok(intentRes.data.intent?.id);
+
+    const confirmRes = await jsonReq(ctx.baseUrl, '/api/payments/confirm', {
+      method: 'POST',
+      token: tokenB,
+      body: {
+        intentId: intentRes.data.intent.id,
+        trip: {
+          listing: { id: 'blr-1' },
+          checkIn: '2026-12-24',
+          checkOut: '2026-12-26',
+          nights: 2,
+          guests: 2,
+        },
+      },
+    });
+    assert.equal(confirmRes.status, 201);
+    assert.ok(confirmRes.data.trip?.id);
+
+    // Logout revokes token
+    const logoutRes = await jsonReq(ctx.baseUrl, '/api/auth/logout', {
+      method: 'POST',
+      token: tokenA,
+    });
+    assert.equal(logoutRes.status, 200);
+    const afterLogout = await jsonReq(ctx.baseUrl, '/api/auth/me', { token: tokenA });
+    assert.equal(afterLogout.status, 401);
+  } finally {
+    await ctx.close();
+  }
+});
