@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
 
@@ -76,20 +77,25 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     assert.equal(unauth.status, 401);
     assert.equal(unauth.data.ok, false);
 
+    const runTag = crypto.randomUUID().slice(0, 8);
+    const ephemeralPass = `Ephem#${runTag}99`;
+    const userAEmail = `acct.a.${runTag}@example.invalid`;
+    const userBEmail = `acct.b.${runTag}@example.invalid`;
+
     // Reject NoSQL-like object payloads in auth
     const badSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
       method: 'POST',
-      body: { name: 'Test User', email: { $ne: '' }, password: 'Password123' },
+      body: { name: `User ${runTag}`, email: { $ne: '' }, password: ephemeralPass },
     });
     assert.equal(badSignup.status, 400);
 
-    // Signup user A (ephemeral in-memory account only)
+    // Signup user A (ephemeral in-memory account only; discarded after test closes)
     const signupA = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
       method: 'POST',
       body: {
-        name: 'Riya Verma',
-        email: 'riya.test@example.com',
-        password: 'Password123!',
+        name: `Account A ${runTag}`,
+        email: userAEmail,
+        password: ephemeralPass,
       },
     });
     assert.equal(signupA.status, 201);
@@ -100,21 +106,21 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     const dupSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
       method: 'POST',
       body: {
-        name: 'Riya Copy',
-        email: 'riya.test@example.com',
-        password: 'Password123!',
+        name: `Duplicate A ${runTag}`,
+        email: userAEmail,
+        password: ephemeralPass,
       },
     });
     assert.equal(dupSignup.status, 409);
 
-    // Host creates a listing
+    // Host creates an ephemeral listing in memory
     const createdHost = await jsonReq(ctx.baseUrl, '/api/host/listings', {
       method: 'POST',
       token: tokenA,
       body: {
-        title: 'Heritage Courtyard Studio',
+        title: `Suite ${runTag}`,
         city: 'Jaipur',
-        neighborhood: 'C-Scheme',
+        neighborhood: 'Central',
         pricePerNight: 3800,
         bedrooms: 1,
         guests: 2,
@@ -127,9 +133,9 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     const signupB = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
       method: 'POST',
       body: {
-        name: 'Kabir Mehta',
-        email: 'kabir.test@example.com',
-        password: 'Password123!',
+        name: `Account B ${runTag}`,
+        email: userBEmail,
+        password: ephemeralPass,
       },
     });
     const tokenB = signupB.data.token;
@@ -145,14 +151,14 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     const intentRes = await jsonReq(ctx.baseUrl, '/api/payments/intent', {
       method: 'POST',
       token: tokenB,
-      headers: { 'Idempotency-Key': 'test-idem-key-1' },
+      headers: { 'Idempotency-Key': `idem-${runTag}` },
       body: {
         listingId: 'blr-1',
         checkIn: '2026-12-24',
         checkOut: '2026-12-26',
         guests: 2,
         paymentMethod: 'upi',
-        upiId: 'kabir@okicici',
+        upiId: `user.${runTag}@okicici`,
         paySchedule: 'full',
       },
     });
