@@ -4,6 +4,7 @@ import { AuthContext } from './contextObjects';
 
 function readCachedUser() {
   try {
+    if (!getStoredToken()) return null;
     const raw = localStorage.getItem('ab_user');
     return raw ? JSON.parse(raw) : null;
   } catch {

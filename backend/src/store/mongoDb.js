@@ -175,7 +175,7 @@ export class MongoDatabase {
     return sanitizeUser(user);
   }
 
-  async updateUserProfile(userId, { name, email, phone }) {
+  async updateUserProfile(userId, { name, email, phone, avatar, bio, location }) {
     await this.ensureInitialized();
     const user = await this.findUserById(userId);
     if (!user) {
@@ -203,6 +203,9 @@ export class MongoDatabase {
       name: name ? name.trim() : user.name,
       email: nextEmail,
       phone: nextPhone,
+      avatar: avatar !== undefined ? avatar : user.avatar,
+      bio: bio !== undefined ? bio : user.bio,
+      location: location !== undefined ? location : user.location,
       contact: nextEmail || nextPhone || user.contact,
       updatedAt: new Date().toISOString(),
     };
