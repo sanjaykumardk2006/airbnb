@@ -8,6 +8,7 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -40,6 +41,14 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
       }
     }
 
+    const formattedPhone = (() => {
+      const trimmed = phone.trim();
+      if (!trimmed) return '';
+      if (trimmed.startsWith('+')) return trimmed;
+      const digits = trimmed.replace(/[^\d]/g, '');
+      return digits ? `${countryCode}${digits}` : '';
+    })();
+
     setSubmitting(true);
     try {
       let result;
@@ -47,12 +56,12 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
         result = await authApi.signup({
           name: name.trim(),
           email: channel === 'email' ? email.trim() : undefined,
-          phone: channel === 'phone' ? phone.trim() : undefined,
+          phone: channel === 'phone' ? formattedPhone : undefined,
           password,
         });
       } else {
         result = await authApi.login({
-          identifier: channel === 'email' ? email.trim() : phone.trim(),
+          identifier: channel === 'email' ? email.trim() : formattedPhone,
           password,
         });
       }
@@ -140,7 +149,11 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
               <>
                 <div className={`ab-auth-field ${authTab === 'signup' ? 'is-bottom' : ''}`}>
                   <label htmlFor="ab-country-code">Country/Region</label>
-                  <select id="ab-country-code" defaultValue="+91">
+                  <select
+                    id="ab-country-code"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                  >
                     <option value="+91">India (+91)</option>
                     <option value="+1">United States (+1)</option>
                     <option value="+44">United Kingdom (+44)</option>

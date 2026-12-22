@@ -1,4 +1,4 @@
-# Airbnb India — Full-Stack Clone
+# Airbnb India — 
 
 **Student:** Sanjay Kumar | **Domain:** Full Stack  
 **Repository:** https://github.com/sanjaykumardk2006/airbnb  
