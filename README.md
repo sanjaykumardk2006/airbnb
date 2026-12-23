@@ -1,4 +1,4 @@
-# Airbnb India — 
+# Airbnb India
 
 **Student:** Sanjay Kumar | **Domain:** Full Stack  
 **Repository:** https://github.com/sanjaykumardk2006/airbnb  
@@ -6,24 +6,57 @@
 
 ## 1. Overview
 
-Full-stack recreation of **Airbnb India (`airbnb.co.in`)** built with a decoupled React SPA client (`frontend/`) and REST API server (`backend/`). Travellers can discover Homes, Experiences, and Services across Indian cities, filter on an interactive Web-Mercator OpenStreetMap, book stays with GST-itemized INR pricing and split payments, manage trips and travel budgets, save custom wishlist collections, and publish listings as hosts.
+Full-stack web application recreating **Airbnb India (`airbnb.co.in`)** with separated **`frontend/`** (React SPA) and **`backend/`** (Node.js REST API + MongoDB Atlas) directories for independent deployment. Travellers can browse Homes, Experiences, and Services across Indian cities, filter on an interactive OpenStreetMap, book stays with GST-itemized INR pricing and split payments, manage trips and travel budgets, organize wishlists, and publish host listings.
+
+### Project Structure
+
+```text
+airbnb/
+├── package.json              # Unified root install, dev, lint, build, and test scripts
+├── scripts/dev.mjs           # Runs backend (:5000) and frontend (:5173) concurrently
+├── screenshots/              # Verified desktop, map search, detail, and mobile captures
+├── frontend/                 # React 19 + Vite SPA
+│   ├── public/               # Favicon, SVG icons, and Netlify _redirects
+│   ├── src/
+│   │   ├── api/              # REST client with JWT Bearer auth & Idempotency-Key support
+│   │   ├── components/       # Header, Discovery, InteractiveMap, ListingDetail, Modals, Footer
+│   │   ├── context/          # AuthContext, BookingContext, LocaleContext
+│   │   ├── data/             # India destinations and curated catalog definitions
+│   │   ├── hooks/            # useScrollCompact, useOutsideClick
+│   │   ├── pages/            # HomePage, SearchResultsPage, ListingDetailPage, WishlistsPage, TripsPage, CostManagerPage
+│   │   ├── styles/           # Design tokens and responsive breakpoints (375px / 768px / 1440px)
+│   │   └── utils/            # Currency conversion, date helpers, Stripe tokenization helper
+│   ├── .env.example
+│   └── vercel.json           # SPA rewrite rules for deep-link refresh support
+└── backend/                  # Node.js HTTP REST API + MongoDB Atlas
+    ├── docs/openapi.yaml     # OpenAPI 3.0.3 specification
+    ├── postman_collection.json
+    ├── src/
+    │   ├── middleware/       # auth, errorHandler, rateLimit, security headers
+    │   ├── routes/           # auth, listings, bookings, payments, host, user, updates, support
+    │   ├── store/            # MongoDatabase (Atlas) + JsonDatabase/memory fallback adapters
+    │   └── utils/            # scrypt hashing, HS256 JWT, input validation, pricing, Stripe HMAC
+    ├── tests/api.test.js     # Isolated in-memory integration test suite (node:test)
+    ├── .env.example
+    └── Dockerfile
+```
 
 ## 2. Tech stack
 
-- **Frontend:** React `19.3.1`, Vite `8.4.0`, `@vitejs/plugin-react` `6.3.0`, ESLint `10.15.0`, CSS custom design tokens (`tokens.css`), responsive layouts (`375px` mobile, `768px` tablet, desktop)
-- **Backend:** Node.js (`>=20.0.0`, ESM `node:http` REST API), MongoDB Node Driver (`mongodb ^7.10.0`) connected to MongoDB Atlas (with automatic `json`/`memory` fallback modes for isolated testing)
-- **Authentication & Security:** `crypto.scrypt` password hashing, HS256 JWT (`jti` revocation blacklist on logout), security headers middleware (`security.js`), rate limiting (`rateLimit.js`), central error middleware (`errorHandler.js`), PCI-tokenized Stripe-ready PaymentIntents & HMAC-SHA256 webhook verification (`stripe.js`)
+- **Frontend:** React `19.3.1`, Vite `8.4.0`, `@vitejs/plugin-react` `6.3.0`, ESLint `10.15.0`, CSS design tokens (`tokens.css`), responsive mobile/tablet/desktop layouts, OpenStreetMap Web-Mercator tile map (`InteractiveMap.jsx`)
+- **Backend:** Node.js (`>=20.0.0`, ESM `node:http` REST API), MongoDB Node Driver (`mongodb ^7.10.0`) backed by MongoDB Atlas (`airbnb_india`), with JSON/in-memory adapters for local/offline tests
+- **Authentication & Security:** `crypto.scrypt` password hashing, HS256 JWT (`jti` token revocation on logout), centralized JSON error handling (`errorHandler.js`), rate limiting (`rateLimit.js`), security headers (`security.js`), strict input/query validation (`validate.js`), and PCI-tokenized Stripe-ready PaymentIntents with HMAC-SHA256 webhook verification (`stripe.js`)
 - **API Docs & Tests:** OpenAPI 3.0 (`backend/docs/openapi.yaml`), Postman Collection (`backend/postman_collection.json`), Node Test Runner (`node --test tests/*.test.js`)
 
 ## 3. Features
 
-- [x] **Homes, Experiences & Services Discovery:** Multi-pillar navigation, aligned category icon bars, horizontal carousels, and tax-inclusive (`+12% GST`) pricing toggle
-- [x] **Interactive Map & Bounds Search:** Pan/zoom Web-Mercator OpenStreetMap tiles, marker clustering, price pins, "Search as I move the map" bounds API, and floating listing previews
+- [x] **Homes, Experiences & Services Discovery:** Three-pillar navigation, aligned category icon bars, horizontal carousels, and tax-inclusive (`+12% GST`) pricing toggle
+- [x] **Interactive Map & Bounds Search:** Pan/zoom Web-Mercator OpenStreetMap tiles, marker clustering, live INR price pins, "Search as I move the map" viewport filtering, and listing preview cards
 - [x] **Advanced Filters & Deep-Link SPA Routing:** 15+ filters (price range, property type, rooms/beds, amenities, Instant Book, self check-in, pets allowed, Guest Favourite, Luxe, accessibility, host language) and refresh-safe URL routing (`/listings/:id`, `/search`, `/wishlists`, `/trips`, `/cost-manager`)
-- [x] **Authentication & Profile Management:** Signup/login via email or Indian `+91` phone, JWT session persistence, profile editing, password change, and token-revoking logout
-- [x] **Bookings, Stripe-Ready Payments & GST Invoices:** Real-time availability checks, server-computed quotes, UPI / tokenized Card / NetBanking checkout, idempotent PaymentIntents, Pay-part-now / Split-pay balance settlement, trip cancellation, and downloadable SAC `996311` GST receipts
-- [x] **Wishlists, Travel Cost Manager & Live Alerts:** Custom wishlist collections, spend vs. budget progress tracker with GSTIN defaults, split-cost calculator, host messaging inbox, price-drop notification sync, and Help Centre support tickets
-- [x] **Hosting Dashboard:** City-based monthly earnings estimator and authenticated host CRUD (create, edit, and delete listings)
+- [x] **Authentication & Profile Management:** Signup/login via email or mobile number with country code selector, JWT persistence, profile updates (`name`, `email`, `phone`, `bio`, `location`, `avatar`), password change, and token-revoking logout
+- [x] **Bookings, Stripe-Ready Payments & GST Invoices:** Live availability checks, server-calculated INR quotes, UPI / tokenized Card / NetBanking checkout, idempotent PaymentIntents, Pay-part-now / Split-pay balance settlement, cancellation, and downloadable SAC `996311` GST receipts
+- [x] **Wishlists, Travel Cost Manager & Live Alerts:** Custom wishlist collections, spend vs. budget tracker with GSTIN defaults, split-cost calculator, host messaging inbox, price-drop notification sync, and Help Centre support tickets
+- [x] **Hosting Dashboard:** City-based monthly earnings estimator and authenticated host CRUD (create, edit, and delete listings with ownership enforcement)
 - [x] **Loading, Empty & Error States:** Skeleton loaders, API retry banners, and "No results" empty states across discovery, map search, and deep-linked detail routes
 
 ## 4. Screenshots
@@ -38,12 +71,29 @@ Full-stack recreation of **Airbnb India (`airbnb.co.in`)** built with a decouple
 
 ## 5. Getting started
 
-1. `git clone https://github.com/sanjaykumardk2006/airbnb.git && cd airbnb`
-2. `npm install` *(automatically installs both `backend/` and `frontend/` dependencies)*
-3. Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`, then fill in your environment values
-4. `npm run dev` *(starts the backend API on `http://localhost:5000` and frontend dev server on `http://localhost:5173`)*
+1. Clone the repository and install all workspace dependencies (`backend/` and `frontend/`):
+   ```bash
+   git clone https://github.com/sanjaykumardk2006/airbnb.git
+   cd airbnb
+   npm install
+   ```
+2. Configure environment variables:
+   - Copy `backend/.env.example` to `backend/.env` and set your `JWT_SECRET` and `MONGODB_URI` (or set `STORAGE_MODE=json` for local file storage).
+   - Copy `frontend/.env.example` to `frontend/.env` (optional for local dev; Vite proxies `/api` to `http://localhost:5000` by default).
+3. Start both servers concurrently:
+   ```bash
+   npm run dev
+   ```
+   - Backend API: `http://localhost:5000`
+   - Frontend App: `http://localhost:5173`
 
-> **Note on deployed hosting:** If hosting the backend on a free Render instance, the service sleeps when idle and the initial request can take 30–50 seconds to wake up.
+Other helpful root scripts:
+- `npm run dev:backend` / `npm run dev:frontend` — run backend or frontend individually
+- `npm run lint` — run ESLint across `frontend/`
+- `npm run build` — build production bundle in `frontend/dist`
+- `npm test` — run backend integration tests
+
+> **Note on deployed hosting:** If deploying the backend on a free Render instance, the service sleeps when idle and the initial request can take 30–50 seconds to wake up.
 
 ## 6. Environment variables
 
@@ -71,7 +121,7 @@ Full-stack recreation of **Airbnb India (`airbnb.co.in`)** built with a decouple
 
 ## 7. API reference
 
-Full machine-readable specifications are included in [`backend/docs/openapi.yaml`](backend/docs/openapi.yaml) and [`backend/postman_collection.json`](backend/postman_collection.json).
+Machine-readable API documentation is available in [`backend/docs/openapi.yaml`](backend/docs/openapi.yaml) and [`backend/postman_collection.json`](backend/postman_collection.json).
 
 | Method | Route | Auth | Description |
 | --- | --- | --- | --- |
@@ -85,10 +135,10 @@ Full machine-readable specifications are included in [`backend/docs/openapi.yaml
 | `GET` | `/api/destinations` | No | Fetch suggested Indian destinations and footer inspiration tabs |
 | `GET` | `/api/listings` | No | Filter and sort Homes, Experiences, and Services |
 | `GET` | `/api/listings/:id` | No | Fetch a single listing with merged guest reviews |
-| `GET` | `/api/listings/:id/availability` | No | Check check-in / check-out availability |
+| `GET` | `/api/listings/:id/availability` | No | Check check-in / check-out date availability |
 | `POST` | `/api/listings/:id/reviews` | Yes | Submit a rating and review for a listing |
 | `POST` | `/api/listings/:id/report` | Optional | File a safety/trust report for a listing |
-| `GET` | `/api/map/listings` | No | Filter listings within map bounds (`north/south/east/west`) + viewport price summary |
+| `GET` | `/api/map/listings` | No | Filter listings within map bounds (`north/south/east/west`) + viewport summary |
 | `POST` | `/api/bookings/quote` | No | Calculate itemized INR subtotal, fees, 12% GST, and split-pay amounts |
 | `GET` | `/api/payments/config` | No | Return public payment gateway configuration |
 | `POST` | `/api/payments/intent` | Yes | Create idempotent, server-priced INR payment intent |
@@ -105,24 +155,28 @@ Full machine-readable specifications are included in [`backend/docs/openapi.yaml
 | `GET` / `POST` | `/api/user/trips` | Yes | List or create confirmed trips |
 | `GET` | `/api/user/trips/:id/receipt` | Yes | Generate SAC `996311` GST tax invoice for a reservation |
 | `PATCH` | `/api/user/trips/:id/cancel` | Yes | Cancel a confirmed trip |
-| `GET` / `PATCH` / `DELETE` | `/api/user/notifications` | Yes | Manage user alerts and notifications |
+| `GET` | `/api/user/notifications` | Yes | List user alerts and notifications |
+| `PATCH` / `DELETE` | `/api/user/notifications/:id` | Yes | Mark read (`/read`) or delete a notification |
+| `POST` | `/api/user/notifications/read-all` | Yes | Mark all notifications as read |
 | `GET` / `PUT` | `/api/user/budget` | Yes | Read or update travel budget limit and default GSTIN |
 | `GET` / `PUT` | `/api/user/preferences` | Yes | Read or save currency and language preferences |
 | `GET` / `POST` | `/api/user/messages` | Yes | List host threads or send a message to a host |
-| `GET` / `POST` | `/api/user/updates` | Yes | Poll unread alert snapshot or trigger price-drop sync |
-| `GET` / `POST` | `/api/support/tickets` | Mixed | Fetch topics or create/view Help Centre support tickets |
+| `GET` | `/api/user/updates` | Yes | Poll unread alert and reservation snapshot |
+| `POST` | `/api/user/updates/sync` | Yes | Sync live price-drop alerts |
+| `GET` | `/api/support/topics` | No | Fetch Help Centre topics and support helpline |
+| `GET` / `POST` | `/api/support/tickets` | Mixed | List authenticated user tickets or submit a new support ticket |
 
 ## 8. Tests
 
-Run the backend API integration test suite (runs cleanly in isolated in-memory mode with no database writes):
+Run the backend API integration test suite (executes strictly in isolated in-memory mode with ephemeral runtime values and zero MongoDB Atlas writes):
 
-```powershell
+```bash
 npm test
 ```
 
-Check frontend code quality and production bundling:
+Verify frontend linting and production bundle build:
 
-```powershell
+```bash
 npm run lint
 npm run build
 ```
@@ -130,5 +184,5 @@ npm run build
 ## 9. Known limitations
 
 - When `STRIPE_SECRET_KEY` is omitted or left at placeholder values in `backend/.env`, checkout runs through the built-in tokenized payment simulator rather than live Stripe charges.
-- Listing photography relies on external HTTPS image URLs (`images.unsplash.com`) and interactive maps load OpenStreetMap raster tiles (`tile.openstreetmap.org`), so internet connectivity is required for media and map tiles.
-- No live Vercel/Render deployment URL is published from this workspace yet; deployment configs (`frontend/vercel.json`, `frontend/public/_redirects`, `backend/Dockerfile`) are included and verified for local production builds.
+- Listing photography relies on external HTTPS URLs (`images.unsplash.com`) and interactive maps load OpenStreetMap raster tiles (`tile.openstreetmap.org`), so internet access is required for media and map tiles.
+- Deployment configs (`frontend/vercel.json`, `frontend/public/_redirects`, `backend/Dockerfile`) are included and verified against production builds; live hosted Vercel/Render URLs can be added at the top of this file once deployed.
