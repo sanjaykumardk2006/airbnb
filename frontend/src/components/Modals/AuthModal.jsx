@@ -230,7 +230,7 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
 
           <p className="ab-auth-legal">
             {authTab === 'signup'
-              ? 'Passwords are securely salted and hashed with scrypt on the server.'
+              ? 'Passwords are securely salted and hashed with bcrypt on the server.'
               : 'Use your registered email or 10-digit Indian mobile number to sign in.'}
           </p>
 
