@@ -223,7 +223,9 @@ export function CalendarPopover({
             ))}
           </div>
           <div className="ab-cal-alt-title" style={{ fontSize: 14, color: 'var(--ink-secondary)' }}>
-            Go anytime in {selectedMonths.join(', ') || 'December 2026'}
+            Go anytime in{' '}
+            {selectedMonths.join(', ') ||
+              today.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
           </div>
         </div>
       )}

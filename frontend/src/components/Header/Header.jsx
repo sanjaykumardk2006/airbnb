@@ -20,10 +20,28 @@ function formatShortDate(date) {
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
+function getUpcomingWeekends() {
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const daysUntilFri = (5 - now.getDay() + 7) % 7 || 7;
+  return [0, 7, 14].map((offset) => {
+    const inD = new Date(now);
+    inD.setDate(now.getDate() + daysUntilFri + offset);
+    const outD = new Date(inD);
+    outD.setDate(inD.getDate() + 2);
+    return {
+      label: `${formatShortDate(inD)} – ${formatShortDate(outD)}`,
+      inD,
+      outD,
+    };
+  });
+}
+
 export function Header({
   activePillar,
   onChangePillar,
   searchState,
+  suggestedDestinations = [],
   onUpdateSearch,
   onSubmitSearch,
   onResetHome,
@@ -622,6 +640,7 @@ export function Header({
                 {/* Popovers anchored directly to search pill */}
                 {activeField === 'where' && (
                   <DestinationPopover
+                    destinations={suggestedDestinations}
                     searchText={searchState.where}
                     onSelect={(dest) => {
                       onUpdateSearch({ where: dest.query });
@@ -796,12 +815,8 @@ export function Header({
             <div className="ab-mobile-sheet-card">
               <h3>When&apos;s your trip?</h3>
               <div className="ab-mobile-dest-pills">
-                {[
-                  { label: '12–14 Dec', inD: new Date(2026, 11, 12), outD: new Date(2026, 11, 14) },
-                  { label: '19–21 Dec', inD: new Date(2026, 11, 19), outD: new Date(2026, 11, 21) },
-                  { label: '26–28 Dec', inD: new Date(2026, 11, 26), outD: new Date(2026, 11, 28) },
-                  { label: 'Any week', inD: null, outD: null },
-                ].map((opt) => {
+                {[...getUpcomingWeekends(), { label: 'Any week', inD: null, outD: null }].map(
+                  (opt) => {
                   const selected =
                     (!opt.inD && !searchState.checkIn) ||
                     (opt.inD &&

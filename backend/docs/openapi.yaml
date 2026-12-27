@@ -64,6 +64,14 @@ paths:
         '200': { description: Updated profile }
         '400': { description: Validation error }
         '401': { description: Unauthorized }
+  /api/auth/role:
+    patch:
+      summary: Switch authenticated account role (guest or host)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Updated user role }
+        '400': { description: Invalid role }
+        '401': { description: Unauthorized }
   /api/auth/change-password:
     post:
       summary: Change current account password
@@ -148,6 +156,24 @@ paths:
         '400': { description: Invalid rating or text }
         '401': { description: Unauthorized }
         '404': { description: Listing not found }
+  /api/listings/{id}/reviews/{reviewId}:
+    delete:
+      summary: Delete a review authored by the current user or owned listing host
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: reviewId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Updated listing reviews }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Review or listing not found }
   /api/listings/{id}/report:
     post:
       summary: Report a listing for trust and safety review
@@ -260,6 +286,14 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200': { description: Earnings breakdown }
+        '403': { description: Host role required }
+  /api/host/bookings:
+    get:
+      summary: Incoming guest reservations across host listings
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Incoming host bookings }
+        '403': { description: Host role required }
   /api/user/wishlist:
     get:
       summary: Get saved listing IDs

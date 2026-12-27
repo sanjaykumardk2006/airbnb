@@ -1,13 +1,9 @@
 import express from 'express';
 import {
-  ALL_LISTINGS,
-  EXPERIENCES,
   EXPERIENCE_CATEGORIES,
   EXPERIENCE_SECTIONS,
-  HOMES,
   HOME_CATEGORIES,
   HOME_SECTIONS,
-  SERVICES,
   SERVICE_CATEGORIES,
   SERVICE_SECTIONS,
 } from '../data/catalog.js';
@@ -215,16 +211,14 @@ export function createListingsRouter(db) {
       return sendError(res, 400, invalidNumeric.error);
     }
 
-    const [customListings, customReviewsMap] = await Promise.all([
-      db.getCustomListings(),
+    const pillar = searchParams.get('pillar');
+    const validPillar =
+      pillar === 'homes' || pillar === 'experiences' || pillar === 'services' ? pillar : undefined;
+
+    const [pool, customReviewsMap] = await Promise.all([
+      db.getListings({ pillar: validPillar }),
       db.getAllCustomReviews(),
     ]);
-
-    const pillar = searchParams.get('pillar');
-    let pool = [...customListings, ...ALL_LISTINGS];
-    if (pillar === 'homes') pool = [...customListings.filter((x) => x.pillar === 'homes'), ...HOMES];
-    else if (pillar === 'experiences') pool = EXPERIENCES;
-    else if (pillar === 'services') pool = SERVICES;
 
     const { filtered, bounds } = filterAndSortListings(pool, customReviewsMap, searchParams);
 
@@ -267,11 +261,10 @@ export function createListingsRouter(db) {
 
   router.get('/listings/:id', async (req, res) => {
     const listingId = safeDecodeParam(req.params.id);
-    const [customListings, customReviews] = await Promise.all([
-      db.getCustomListings(),
+    const [item, customReviews] = await Promise.all([
+      db.getListingById(listingId),
       db.getCustomReviews(listingId),
     ]);
-    const item = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
     if (!item) {
       return sendError(res, 404, 'Listing not found.');
     }
@@ -282,8 +275,7 @@ export function createListingsRouter(db) {
 
   router.post('/listings/:id/reviews', requireUser, async (req, res) => {
     const listingId = safeDecodeParam(req.params.id);
-    const customListings = await db.getCustomListings();
-    const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    const target = await db.getListingById(listingId);
     if (!target) {
       return sendError(res, 404, 'Listing not found.');
     }
@@ -326,8 +318,7 @@ export function createListingsRouter(db) {
   router.delete('/listings/:id/reviews/:reviewId', requireUser, async (req, res) => {
     const listingId = safeDecodeParam(req.params.id);
     const reviewId = safeDecodeParam(req.params.reviewId);
-    const customListings = await db.getCustomListings();
-    const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    const target = await db.getListingById(listingId);
     if (!target) {
       return sendError(res, 404, 'Listing not found.');
     }
@@ -338,8 +329,7 @@ export function createListingsRouter(db) {
 
   router.post('/listings/:id/report', requireUser, async (req, res) => {
     const listingId = safeDecodeParam(req.params.id);
-    const customListings = await db.getCustomListings();
-    const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    const target = await db.getListingById(listingId);
     if (!target) {
       return sendError(res, 404, 'Listing not found.');
     }

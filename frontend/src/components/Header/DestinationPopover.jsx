@@ -1,15 +1,17 @@
 import { SUGGESTED_DESTINATIONS } from '../../data/destinations';
 import { DestinationBadgeIcon } from '../icons/AirbnbIcons';
 
-export function DestinationPopover({ searchText, onSelect }) {
+export function DestinationPopover({ destinations, searchText, onSelect }) {
+  const source =
+    Array.isArray(destinations) && destinations.length > 0 ? destinations : SUGGESTED_DESTINATIONS;
   const normalized = searchText.trim().toLowerCase();
   const filtered = normalized
-    ? SUGGESTED_DESTINATIONS.filter(
+    ? source.filter(
         (d) =>
           d.name.toLowerCase().includes(normalized) ||
           d.subtitle.toLowerCase().includes(normalized)
       )
-    : SUGGESTED_DESTINATIONS;
+    : source;
 
   return (
     <div className="ab-popover ab-dest-popover" role="region" aria-label="Suggested destinations">

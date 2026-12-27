@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
+import express from 'express';
 import { config } from '../config.js';
-import { ALL_LISTINGS } from '../data/catalog.js';
-import { requireAuth } from '../middleware/auth.js';
+import { createAuthMiddleware } from '../middleware/auth.js';
 import { readJsonBody, readRawBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { calculateBookingQuote } from '../utils/pricing.js';
 import {
@@ -61,15 +61,16 @@ function timingSafeHexEquals(aHex, bHex) {
   }
 }
 
-export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvider = 'auto' } = {}) {
-  if (!pathname.startsWith('/api/payments/')) return false;
+export function createPaymentsRouter(db, { paymentProvider = 'auto' } = {}) {
+  const router = express.Router();
+  const requireUser = createAuthMiddleware(db);
 
   const razorpayReady = paymentProvider !== 'simulator' && isRazorpayConfigured();
   const stripeReady = !razorpayReady && paymentProvider !== 'simulator' && isStripeConfigured();
   const activeProvider = razorpayReady ? 'razorpay' : stripeReady ? 'stripe' : 'simulator';
 
   // Safe public payment gateway configuration endpoint (no secrets exposed)
-  if (req.method === 'GET' && pathname === '/api/payments/config') {
+  router.get('/config', (_req, res) => {
     return sendJson(res, 200, {
       provider: activeProvider,
       razorpayReady,
@@ -79,10 +80,10 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       currency: 'INR',
       pciMode: 'tokenized',
     });
-  }
+  });
 
   // Verified Stripe Webhook receiver (HMAC-SHA256 + timestamp replay + idempotent event lock)
-  if (req.method === 'POST' && pathname === '/api/payments/webhook/stripe') {
+  router.post('/webhook/stripe', async (req, res) => {
     const rawBody = await readRawBody(req);
     const sigHeader = req.headers['stripe-signature'];
     const verified = verifyStripeWebhookSignature(
@@ -112,20 +113,17 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
     }
 
     return sendJson(res, 200, { received: true, eventId: event.id, type: event.type });
-  }
+  });
 
-  const user = await requireAuth(req, res, db);
-  if (!user) return true;
-
-  if (req.method === 'GET' && pathname === '/api/payments/history') {
-    const payments = await db.getPaymentsHistory(user.id);
+  router.get('/history', requireUser, async (req, res) => {
+    const payments = await db.getPaymentsHistory(req.user.id);
     return sendJson(res, 200, { payments });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/payments/intent') {
+  router.post('/intent', requireUser, async (req, res) => {
     const idempotencyKey = String(req.headers['idempotency-key'] || '').trim().slice(0, 128);
     if (idempotencyKey) {
-      const existing = await db.findPaymentIntentByIdempotencyKey(user.id, idempotencyKey);
+      const existing = await db.findPaymentIntentByIdempotencyKey(req.user.id, idempotencyKey);
       if (existing) {
         return sendJson(res, 200, { intent: existing, idempotentReplay: true });
       }
@@ -140,7 +138,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
         return sendError(res, 400, 'Amount must be a valid positive figure.');
       }
       const currency = String(body.currency || 'INR').toUpperCase();
-      const intent = await db.createPaymentIntent(user.id, {
+      const intent = await db.createPaymentIntent(req.user.id, {
         amountDueNowInr: Math.round(amount),
         totalInr: Math.round(amount),
         remainingBalanceInr: 0,
@@ -172,9 +170,8 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
     }
 
     const listingId = body.listingId || body.listing?.id;
-    const customListings = await db.getCustomListings();
     // Security: NEVER trust client-supplied listing pricePerNight; resolve strictly from trusted catalog/DB
-    const listing = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    const listing = await db.getListingById(listingId);
     if (!listing || !listing.pricePerNight) {
       return sendError(res, 404, 'Listing not found for payment.');
     }
@@ -203,7 +200,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
         currency: 'INR',
         receipt: `ab_${listing.id}_${Date.now()}`,
         notes: {
-          userId: user.id,
+          userId: req.user.id,
           listingId: listing.id,
           nights: String(quote.nights),
           guests: String(quote.guests),
@@ -211,7 +208,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
         },
       });
 
-      const intent = await db.createPaymentIntent(user.id, {
+      const intent = await db.createPaymentIntent(req.user.id, {
         listingId: listing.id,
         trustedListing: listing,
         paymentMethod,
@@ -238,7 +235,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       currency: 'inr',
       idempotencyKey,
       metadata: {
-        userId: user.id,
+        userId: req.user.id,
         listingId: listing.id,
         nights: quote.nights,
         guests: quote.guests,
@@ -246,7 +243,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       },
     });
 
-    const intent = await db.createPaymentIntent(user.id, {
+    const intent = await db.createPaymentIntent(req.user.id, {
       listingId: listing.id,
       trustedListing: listing,
       paymentMethod,
@@ -265,9 +262,9 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
     });
 
     return sendJson(res, 201, { intent });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/payments/confirm') {
+  router.post('/confirm', requireUser, async (req, res) => {
     const body = await readJsonBody(req);
 
     // HMAC signature verification flow (timingSafeEqual prevents timing side-channels)
@@ -281,15 +278,19 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
         return sendError(res, 400, 'Invalid payment signature.');
       }
 
+      const pool = await db.getListings();
       const targetListing =
-        ALL_LISTINGS.find((x) => x.id === (body.listingId || 'blr-1')) || ALL_LISTINGS[0];
+        pool.find((x) => x.id === (body.listingId || 'blr-1')) || pool[0];
+      if (!targetListing) {
+        return sendError(res, 404, 'Listing not found.');
+      }
       const nights = Number(body.nights || 2);
       const quote = calculateBookingQuote(targetListing, {
         nights,
         guests: Number(body.guests || 2),
         paySchedule: 'full',
       });
-      const result = await db.confirmPaymentAndCreateTrip(user.id, {
+      const result = await db.confirmPaymentAndCreateTrip(req.user.id, {
         intentId: body.orderId,
         tripPayload: {
           id: `trp_${crypto.randomUUID().slice(0, 8)}`,
@@ -317,7 +318,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
     }
 
     const storedIntent = await db.getPaymentIntentById(body.intentId);
-    if (!storedIntent || storedIntent.userId !== user.id) {
+    if (!storedIntent || storedIntent.userId !== req.user.id) {
       return sendError(res, 404, 'Payment session expired or not found.');
     }
     if (storedIntent.listingId !== tripPayload.listing.id) {
@@ -378,10 +379,8 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       }
     }
 
-    const customListings = await db.getCustomListings();
     const trustedListing =
-      storedIntent.trustedListing ||
-      [...customListings, ...ALL_LISTINGS].find((x) => x.id === storedIntent.listingId);
+      storedIntent.trustedListing || (await db.getListingById(storedIntent.listingId));
     if (!trustedListing) {
       return sendError(res, 404, 'Listing not found.');
     }
@@ -428,17 +427,16 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       bookedAt: tripPayload.bookedAt || new Date().toISOString(),
     };
 
-    const result = await db.confirmPaymentAndCreateTrip(user.id, {
+    const result = await db.confirmPaymentAndCreateTrip(req.user.id, {
       intentId: storedIntent.id,
       tripPayload: safeTripPayload,
       paymentOverride: verifiedGatewayPayment,
     });
     return sendJson(res, 201, result);
-  }
+  });
 
-  const settleMatch = pathname.match(/^\/api\/payments\/trips\/([^/]+)\/settle$/);
-  if (req.method === 'POST' && settleMatch) {
-    const tripId = safeDecodeParam(settleMatch[1]);
+  router.post('/trips/:tripId/settle', requireUser, async (req, res) => {
+    const tripId = safeDecodeParam(req.params.tripId);
     const body = await readJsonBody(req);
     const paymentMethod = String(body.paymentMethod || 'upi').toLowerCase();
     let methodDetail = 'Verified UPI / Bank';
@@ -447,12 +445,12 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       if (instrument.error) return sendError(res, 400, instrument.error);
       methodDetail = instrument.methodDetail;
     }
-    const result = await db.settleTripBalance(user.id, tripId, {
+    const result = await db.settleTripBalance(req.user.id, tripId, {
       paymentMethod,
       methodDetail,
     });
     return sendJson(res, 200, result);
-  }
+  });
 
-  return false;
+  return router;
 }

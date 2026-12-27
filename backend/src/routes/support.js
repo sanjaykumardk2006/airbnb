@@ -1,4 +1,5 @@
-import { optionalAuth, requireAuth } from '../middleware/auth.js';
+import express from 'express';
+import { createAuthMiddleware, optionalAuth } from '../middleware/auth.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
 import { validateEmail } from '../utils/validate.js';
 
@@ -29,22 +30,23 @@ const SUPPORT_TOPICS = [
   },
 ];
 
-export async function handleSupportRoutes(req, res, pathname, db) {
-  if (req.method === 'GET' && pathname === '/api/support/topics') {
+export function createSupportRouter(db) {
+  const router = express.Router();
+  const requireUser = createAuthMiddleware(db);
+
+  router.get('/topics', (_req, res) => {
     return sendJson(res, 200, {
       topics: SUPPORT_TOPICS,
       helpline: '+91 1800-102-2472 (24×7 Toll-Free India)',
     });
-  }
+  });
 
-  if (req.method === 'GET' && pathname === '/api/support/tickets') {
-    const user = await requireAuth(req, res, db);
-    if (!user) return true;
-    const tickets = await db.getSupportTickets(user.id);
+  router.get('/tickets', requireUser, async (req, res) => {
+    const tickets = await db.getSupportTickets(req.user.id);
     return sendJson(res, 200, { tickets });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/support/tickets') {
+  router.post('/tickets', async (req, res) => {
     const user = await optionalAuth(req, db);
     const body = await readJsonBody(req);
     const topic = String(body.topic || 'general').trim();
@@ -72,7 +74,7 @@ export async function handleSupportRoutes(req, res, pathname, db) {
       contactEmail,
     });
     return sendJson(res, 201, { ticket });
-  }
+  });
 
-  return false;
+  return router;
 }

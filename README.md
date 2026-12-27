@@ -48,7 +48,7 @@ airbnb/
 
 - **Frontend:** React `19.3.1` with `React.lazy` / `Suspense` route & modal code splitting, Vite `8.4.1`, `@vitejs/plugin-react`, ESLint, CSS design tokens (`tokens.css`), responsive mobile/tablet/desktop layouts, OpenStreetMap Web-Mercator tile map (`InteractiveMap.jsx`)
 - **Backend:** Node.js (`>=20.0.0`), **Express `^5.3.0`**, **Mongoose `^9.13.6`** (`mongodb ^7.10.0`) backed by MongoDB Atlas (`airbnb_india`), with JSON/in-memory adapters for isolated local/CI tests
-- **Authentication & Security:** `crypto.scrypt` password hashing, HS256 JWT (`jti` token revocation on logout), role-based access control (`guest` / `host` via `requireRole`), centralized Express error handling (`errorHandler.js`), rate limiting (`rateLimit.js`), security headers (`security.js`), strict input/query validation (`validate.js`), and PCI-tokenized Razorpay / Stripe-ready PaymentIntents with HMAC-SHA256 webhook verification (`razorpay.js`, `stripe.js`)
+- **Authentication & Security:** `bcryptjs` password hashing (with legacy `scrypt` backwards compatibility), HS256 JWT (`jti` token revocation on logout), role-based access control (`guest` / `host` via `requireRole`), centralized Express error handling (`errorHandler.js`), rate limiting (`rateLimit.js`), security headers (`security.js`), strict input/query validation (`validate.js`), and PCI-tokenized Razorpay / Stripe-ready PaymentIntents with HMAC-SHA256 webhook verification (`razorpay.js`, `stripe.js`)
 - **API Docs & Tests:** OpenAPI 3.0 (`backend/docs/openapi.yaml`), Postman Collection (`backend/postman_collection.json`), Node Test Runner (`node --test tests/*.test.js`)
 
 ## 3. Features

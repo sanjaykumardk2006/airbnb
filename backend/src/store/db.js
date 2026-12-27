@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { ALL_LISTINGS } from '../data/catalog.js';
 import {
   buildInitialNotifications,
   DEFAULT_BUDGET,
@@ -515,6 +516,18 @@ export class JsonDatabase {
         notifications: data.notifications[userId],
       };
     });
+  }
+
+  async getListings({ pillar } = {}) {
+    const custom = await this.getCustomListings();
+    const combined = [...custom, ...ALL_LISTINGS];
+    return pillar ? combined.filter((x) => x.pillar === pillar) : combined;
+  }
+
+  async getListingById(id) {
+    if (!id) return null;
+    const custom = await this.getCustomListings();
+    return [...custom, ...ALL_LISTINGS].find((x) => x.id === id) || null;
   }
 
   async getCustomListings() {

@@ -42,13 +42,13 @@ const AMENITY_LABELS = {
   first_aid: 'First aid kit',
 };
 
-const RATING_CATEGORIES = [
-  { label: 'Cleanliness', score: '4.9' },
-  { label: 'Accuracy', score: '5.0' },
-  { label: 'Check-in', score: '4.9' },
-  { label: 'Communication', score: '5.0' },
-  { label: 'Location', score: '4.9' },
-  { label: 'Value', score: '4.8' },
+const CATEGORY_LABELS = [
+  'Cleanliness',
+  'Accuracy',
+  'Check-in',
+  'Communication',
+  'Location',
+  'Value',
 ];
 
 export function ListingDetailPage({
@@ -478,7 +478,10 @@ export function ListingDetailPage({
                 <div className="ab-rating-bars">
                   {(Array.isArray(listing.categoryRatings) && listing.categoryRatings.length > 0
                     ? listing.categoryRatings
-                    : RATING_CATEGORIES
+                    : CATEGORY_LABELS.map((label) => ({
+                        label,
+                        score: Number(listing.rating || 4.9).toFixed(1),
+                      }))
                   ).map((cat) => (
                     <div key={cat.label} className="ab-rating-bar-row">
                       <span>{cat.label}</span>

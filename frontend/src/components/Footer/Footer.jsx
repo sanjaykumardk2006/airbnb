@@ -8,6 +8,7 @@ import './Footer.css';
 export function Footer({
   currency,
   language,
+  inspirationTabs,
   onSelectDestination,
   onOpenLanguage,
   onOpenHost,
@@ -17,8 +18,12 @@ export function Footer({
   const [activeTabId, setActiveTabId] = useState('popular');
   const [showAllPopular, setShowAllPopular] = useState(false);
 
-  const activeTab =
-    FOOTER_INSPIRATION_TABS.find((t) => t.id === activeTabId) || FOOTER_INSPIRATION_TABS[0];
+  const tabsSource =
+    Array.isArray(inspirationTabs) && inspirationTabs.length > 0
+      ? inspirationTabs
+      : FOOTER_INSPIRATION_TABS;
+
+  const activeTab = tabsSource.find((t) => t.id === activeTabId) || tabsSource[0];
 
   const itemsToRender =
     activeTab.id === 'popular' && !showAllPopular ? activeTab.items.slice(0, 17) : activeTab.items;
@@ -32,7 +37,7 @@ export function Footer({
         <h2 className="ab-footer-h2">Inspiration for future getaways</h2>
 
         <div className="ab-footer-tabs no-scrollbar" role="tablist">
-          {FOOTER_INSPIRATION_TABS.map((tab) => (
+          {tabsSource.map((tab) => (
             <button
               key={tab.id}
               type="button"

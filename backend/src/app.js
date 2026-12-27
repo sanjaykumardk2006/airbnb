@@ -3,41 +3,19 @@ import express from 'express';
 import { config } from './config.js';
 import { createDatabase } from './store/db.js';
 import { createAuthRouter } from './routes/auth.js';
-import { handleBookingRoutes } from './routes/bookings.js';
+import { createBookingsRouter } from './routes/bookings.js';
 import { createListingsRouter } from './routes/listings.js';
 import { createHostRouter } from './routes/host.js';
-import { handlePaymentRoutes } from './routes/payments.js';
-import { handleSupportRoutes } from './routes/support.js';
-import { handleUpdateRoutes } from './routes/updates.js';
-import { handleUserRoutes } from './routes/user.js';
+import { createPaymentsRouter } from './routes/payments.js';
+import { createSupportRouter } from './routes/support.js';
+import { createUpdatesRouter } from './routes/updates.js';
+import { createUserRouter } from './routes/user.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { applySecurityHeaders } from './middleware/security.js';
 import { applyCors, sendError, sendJson, stripUnsafeKeys } from './utils/http.js';
 import { isRazorpayConfigured } from './utils/razorpay.js';
 import { isStripeConfigured } from './utils/stripe.js';
-
-function adaptUrlHandler(fn) {
-  return async (req, res, next) => {
-    const host = req.headers.host || '127.0.0.1';
-    const url = new URL(req.originalUrl || '/', `http://${host}`);
-    const handled = await fn(req, res, url);
-    if (!handled && !res.writableEnded) {
-      next();
-    }
-  };
-}
-
-function adaptPathHandler(fn) {
-  return async (req, res, next) => {
-    const host = req.headers.host || '127.0.0.1';
-    const { pathname } = new URL(req.originalUrl || '/', `http://${host}`);
-    const handled = await fn(req, res, pathname);
-    if (!handled && !res.writableEnded) {
-      next();
-    }
-  };
-}
 
 export function createApp({
   dataFile,
@@ -131,15 +109,15 @@ export function createApp({
     }
   );
 
-  // Express modular routers (Module 1)
+  // Pure Express 5 modular routers across every resource
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api/host', createHostRouter(db));
-  app.use(adaptUrlHandler((req, res, url) => handleBookingRoutes(req, res, url, db)));
+  app.use('/api', createBookingsRouter(db));
   app.use('/api', createListingsRouter(db));
-  app.use(adaptPathHandler((req, res, pathname) => handlePaymentRoutes(req, res, pathname, db, { paymentProvider })));
-  app.use(adaptPathHandler((req, res, pathname) => handleSupportRoutes(req, res, pathname, db)));
-  app.use(adaptPathHandler((req, res, pathname) => handleUpdateRoutes(req, res, pathname, db)));
-  app.use(adaptPathHandler((req, res, pathname) => handleUserRoutes(req, res, pathname, db)));
+  app.use('/api/payments', createPaymentsRouter(db, { paymentProvider }));
+  app.use('/api/support', createSupportRouter(db));
+  app.use('/api/user/updates', createUpdatesRouter(db));
+  app.use('/api/user', createUserRouter(db));
 
   app.use((req, res) => sendError(res, 404, `Route not found: ${req.method} ${req.path}`));
   app.use(errorHandler);

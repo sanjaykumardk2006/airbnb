@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
+import { ALL_LISTINGS } from '../data/catalog.js';
 import { createModels } from '../models/index.js';
 import {
   buildInitialNotifications,
@@ -41,6 +42,7 @@ export class MongoDatabase {
         await Promise.all([
           this.models.User.init(),
           this.models.UserState.init(),
+          this.models.Listing.init(),
           this.models.Trip.init(),
           this.models.Payment.init(),
           this.models.PaymentIntent.init(),
@@ -51,6 +53,30 @@ export class MongoDatabase {
           this.models.RevokedToken.init(),
           this.models.WebhookEvent.init(),
         ]);
+        const seededCount = await this.models.Listing.estimatedDocumentCount();
+        if (seededCount === 0) {
+          const ops = ALL_LISTINGS.map((item, idx) => ({
+            updateOne: {
+              filter: { id: item.id },
+              update: { $setOnInsert: { ...item, sortOrder: idx, isCatalogSeed: true } },
+              upsert: true,
+            },
+          }));
+          if (ops.length > 0) {
+            await this.models.Listing.bulkWrite(ops, { ordered: false });
+          }
+          const existingCustom = await this.models.CustomListing.find({}, NO_ID).lean();
+          if (existingCustom.length > 0) {
+            const customOps = existingCustom.map((item) => ({
+              updateOne: {
+                filter: { id: item.id },
+                update: { $set: { ...item, isCatalogSeed: false, sortOrder: -1 } },
+                upsert: true,
+              },
+            }));
+            await this.models.Listing.bulkWrite(customOps, { ordered: false });
+          }
+        }
         return this.models;
       })().catch((err) => {
         this.initPromise = null;
@@ -484,9 +510,27 @@ export class MongoDatabase {
     return { messages, notifications: nextNotifications };
   }
 
+  async getListings({ pillar } = {}) {
+    const m = await this.ensureInitialized();
+    const filter = pillar ? { pillar } : {};
+    return m.Listing.find(filter, NO_ID)
+      .sort({ isCatalogSeed: 1, sortOrder: 1, createdAt: -1 })
+      .lean();
+  }
+
+  async getListingById(id) {
+    if (!id) return null;
+    const m = await this.ensureInitialized();
+    return (
+      (await m.Listing.findOne({ id }, NO_ID).lean()) ||
+      (await m.CustomListing.findOne({ id }, NO_ID).lean()) ||
+      null
+    );
+  }
+
   async getCustomListings() {
     const m = await this.ensureInitialized();
-    return m.CustomListing.find({}, NO_ID).sort({ createdAt: -1 }).lean();
+    return m.Listing.find({ isCatalogSeed: false }, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async addHostListing(userId, listing) {
@@ -496,9 +540,14 @@ export class MongoDatabase {
       ...listing,
       id: `host_${crypto.randomUUID().slice(0, 8)}`,
       ownerId: userId,
+      isCatalogSeed: false,
+      sortOrder: -1,
       createdAt: new Date().toISOString(),
     };
-    await m.CustomListing.create(created);
+    await Promise.all([
+      m.Listing.create(created),
+      m.CustomListing.create(created),
+    ]);
     await m.User.updateOne(
       { id: userId },
       { $set: { role: 'host', updatedAt: new Date().toISOString() } }
@@ -753,13 +802,18 @@ export class MongoDatabase {
     if (typeof patch.status === 'string') allowed.status = patch.status;
 
     const updated = { ...target, ...allowed, updatedAt: new Date().toISOString() };
-    await m.CustomListing.replaceOne({ id: listingId }, updated);
+    await Promise.all([
+      m.CustomListing.replaceOne({ id: listingId }, updated),
+      m.Listing.replaceOne({ id: listingId }, { ...updated, isCatalogSeed: false, sortOrder: -1 }, { upsert: true }),
+    ]);
     return updated;
   }
 
   async deleteHostListing(userId, listingId) {
     const m = await this.ensureInitialized();
-    const target = await m.CustomListing.findOne({ id: listingId }, NO_ID).lean();
+    const target =
+      (await m.Listing.findOne({ id: listingId, isCatalogSeed: false }, NO_ID).lean()) ||
+      (await m.CustomListing.findOne({ id: listingId }, NO_ID).lean());
     if (!target) {
       const err = new Error('Hosted listing not found.');
       err.statusCode = 404;
@@ -770,7 +824,10 @@ export class MongoDatabase {
       err.statusCode = 403;
       throw err;
     }
-    await m.CustomListing.deleteOne({ id: listingId });
+    await Promise.all([
+      m.CustomListing.deleteOne({ id: listingId }),
+      m.Listing.deleteOne({ id: listingId, isCatalogSeed: false }),
+    ]);
     return { deletedId: listingId };
   }
 

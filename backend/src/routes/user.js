@@ -1,61 +1,57 @@
 import crypto from 'node:crypto';
-import { ALL_LISTINGS } from '../data/catalog.js';
-import { requireAuth } from '../middleware/auth.js';
+import express from 'express';
+import { createAuthMiddleware } from '../middleware/auth.js';
 import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { buildGstReceipt, calculateBookingQuote } from '../utils/pricing.js';
 import { validateDateRange, validateGstin, validateUpiId } from '../utils/validate.js';
 
-export async function handleUserRoutes(req, res, pathname, db) {
-  if (!pathname.startsWith('/api/user/')) return false;
+export function createUserRouter(db) {
+  const router = express.Router();
+  const requireUser = createAuthMiddleware(db);
 
-  const user = await requireAuth(req, res, db);
-  if (!user) return true;
+  router.use(requireUser);
 
-  // Wishlist
-  if (req.method === 'GET' && pathname === '/api/user/wishlist') {
-    const { wishlist } = await db.getUserResources(user.id);
+  router.get('/wishlist', async (req, res) => {
+    const { wishlist } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { wishlist });
-  }
+  });
 
-  if (req.method === 'PUT' && pathname === '/api/user/wishlist') {
+  router.put('/wishlist', async (req, res) => {
     const body = await readJsonBody(req);
     if (!Array.isArray(body.wishlist)) {
       return sendError(res, 400, 'wishlist must be an array of listing IDs.');
     }
-    const wishlist = await db.setWishlist(user.id, body.wishlist);
+    const wishlist = await db.setWishlist(req.user.id, body.wishlist);
     return sendJson(res, 200, { wishlist });
-  }
+  });
 
-  // Wishlist Collections
-  if (req.method === 'GET' && pathname === '/api/user/collections') {
-    const { collections } = await db.getUserResources(user.id);
+  router.get('/collections', async (req, res) => {
+    const { collections } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { collections });
-  }
+  });
 
-  if (req.method === 'PUT' && pathname === '/api/user/collections') {
+  router.put('/collections', async (req, res) => {
     const body = await readJsonBody(req);
     if (!Array.isArray(body.collections)) {
       return sendError(res, 400, 'collections must be an array.');
     }
-    const collections = await db.setCollections(user.id, body.collections);
+    const collections = await db.setCollections(req.user.id, body.collections);
     return sendJson(res, 200, { collections });
-  }
+  });
 
-  // Trips
-  if (req.method === 'GET' && pathname === '/api/user/trips') {
-    const { trips } = await db.getUserResources(user.id);
+  router.get('/trips', async (req, res) => {
+    const { trips } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { trips });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/user/trips') {
+  router.post('/trips', async (req, res) => {
     const body = await readJsonBody(req);
     const listingId = body?.listing?.id || body?.listingId;
     if (!listingId) {
       return sendError(res, 400, 'Invalid booking payload.');
     }
 
-    const customListings = await db.getCustomListings();
-    const trustedListing = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    const trustedListing = await db.getListingById(listingId);
     if (!trustedListing) {
       return sendError(res, 404, 'Listing not found.');
     }
@@ -107,93 +103,85 @@ export async function handleUserRoutes(req, res, pathname, db) {
       pricing: quote,
       bookedAt: body.bookedAt || new Date().toISOString(),
     };
-    const result = await db.addTrip(user.id, tripPayload);
+    const result = await db.addTrip(req.user.id, tripPayload);
     return sendJson(res, 201, result);
-  }
+  });
 
-  const receiptMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/receipt$/);
-  if (req.method === 'GET' && receiptMatch) {
-    const tripId = safeDecodeParam(receiptMatch[1]);
-    const trip = await db.getTripById(user.id, tripId);
+  router.get('/trips/:tripId/receipt', async (req, res) => {
+    const tripId = safeDecodeParam(req.params.tripId);
+    const trip = await db.getTripById(req.user.id, tripId);
     if (!trip) {
       return sendError(res, 404, 'Reservation not found.');
     }
-    return sendJson(res, 200, { receipt: buildGstReceipt(trip, user) });
-  }
+    return sendJson(res, 200, { receipt: buildGstReceipt(trip, req.user) });
+  });
 
-  const cancelMatch = pathname.match(/^\/api\/user\/trips\/([^/]+)\/cancel$/);
-  if (req.method === 'PATCH' && cancelMatch) {
-    const tripId = safeDecodeParam(cancelMatch[1]);
-    const result = await db.cancelTrip(user.id, tripId);
+  router.patch('/trips/:tripId/cancel', async (req, res) => {
+    const tripId = safeDecodeParam(req.params.tripId);
+    const result = await db.cancelTrip(req.user.id, tripId);
     return sendJson(res, 200, result);
-  }
+  });
 
-  // Notifications
-  if (req.method === 'GET' && pathname === '/api/user/notifications') {
-    const { notifications } = await db.getUserResources(user.id);
+  router.get('/notifications', async (req, res) => {
+    const { notifications } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { notifications });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/user/notifications/read-all') {
-    const notifications = await db.markAllNotificationsRead(user.id);
+  router.post('/notifications/read-all', async (req, res) => {
+    const notifications = await db.markAllNotificationsRead(req.user.id);
     return sendJson(res, 200, { notifications });
-  }
+  });
 
-  const readNotifMatch = pathname.match(/^\/api\/user\/notifications\/([^/]+)\/read$/);
-  if (req.method === 'PATCH' && readNotifMatch) {
-    const notifId = safeDecodeParam(readNotifMatch[1]);
-    const notifications = await db.markNotificationRead(user.id, notifId);
+  router.patch('/notifications/:notifId/read', async (req, res) => {
+    const notifId = safeDecodeParam(req.params.notifId);
+    const notifications = await db.markNotificationRead(req.user.id, notifId);
     return sendJson(res, 200, { notifications });
-  }
+  });
 
-  const deleteNotifMatch = pathname.match(/^\/api\/user\/notifications\/([^/]+)$/);
-  if (req.method === 'DELETE' && deleteNotifMatch) {
-    const notifId = safeDecodeParam(deleteNotifMatch[1]);
-    const notifications = await db.deleteNotification(user.id, notifId);
+  router.delete('/notifications/:notifId', async (req, res) => {
+    const notifId = safeDecodeParam(req.params.notifId);
+    const notifications = await db.deleteNotification(req.user.id, notifId);
     return sendJson(res, 200, { notifications });
-  }
+  });
 
-  // Cost & Budget Management
-  if (req.method === 'GET' && pathname === '/api/user/budget') {
-    const { budget } = await db.getUserResources(user.id);
+  router.get('/budget', async (req, res) => {
+    const { budget } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { budget });
-  }
+  });
 
-  if (req.method === 'PUT' && pathname === '/api/user/budget') {
+  router.put('/budget', async (req, res) => {
     const body = await readJsonBody(req);
     if (body?.defaultGstin && !validateGstin(body.defaultGstin)) {
       return sendError(res, 400, 'Invalid 15-character GSTIN format.');
     }
-    const budget = await db.setBudget(user.id, body || {});
+    const budget = await db.setBudget(req.user.id, body || {});
     return sendJson(res, 200, { budget });
-  }
+  });
 
-  // Account Preferences (Currency & Language)
-  if (req.method === 'GET' && pathname === '/api/user/preferences') {
-    const preferences = await db.getPreferences(user.id);
+  router.get('/preferences', async (req, res) => {
+    const preferences = await db.getPreferences(req.user.id);
     return sendJson(res, 200, { preferences });
-  }
+  });
 
-  if (req.method === 'PUT' && pathname === '/api/user/preferences') {
+  router.put('/preferences', async (req, res) => {
     const body = await readJsonBody(req);
-    const preferences = await db.setPreferences(user.id, body || {});
+    const preferences = await db.setPreferences(req.user.id, body || {});
     return sendJson(res, 200, { preferences });
-  }
+  });
 
-  // Host Messaging
-  if (req.method === 'GET' && pathname === '/api/user/messages') {
-    const { messages } = await db.getUserResources(user.id);
+  router.get('/messages', async (req, res) => {
+    const { messages } = await db.getUserResources(req.user.id);
     return sendJson(res, 200, { messages });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/user/messages') {
+  router.post('/messages', async (req, res) => {
     const body = await readJsonBody(req);
     if (!body || !body.listing || !body.listing.id || !String(body.text || '').trim()) {
       return sendError(res, 400, 'listing and non-empty message text are required.');
     }
-    const result = await db.addMessage(user.id, body.listing, String(body.text));
+    const result = await db.addMessage(req.user.id, body.listing, String(body.text));
     return sendJson(res, 201, result);
-  }
+  });
 
-  return false;
+  return router;
 }

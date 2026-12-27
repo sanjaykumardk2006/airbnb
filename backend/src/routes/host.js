@@ -114,7 +114,7 @@ export function createHostRouter(db) {
     return sendJson(res, 201, result);
   });
 
-  router.get('/listings', requireUser, async (req, res) => {
+  router.get('/listings', requireUser, requireHost, async (req, res) => {
     const listings = await db.getHostListings(req.user.id);
     return sendJson(res, 200, { listings });
   });

@@ -191,6 +191,8 @@ function AirbnbShell() {
   const [catalog, setCatalog] = useState([]);
   const [sectionsByPillar, setSectionsByPillar] = useState(DEFAULT_SECTIONS);
   const [categoriesByPillar, setCategoriesByPillar] = useState(DEFAULT_CATEGORIES);
+  const [suggestedDestinations, setSuggestedDestinations] = useState([]);
+  const [inspirationTabs, setInspirationTabs] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
   const [activePillar, setActivePillar] = useState(initialRoute.pillar); // 'homes' | 'experiences' | 'services'
@@ -241,6 +243,13 @@ function AirbnbShell() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       loadCatalog();
+      listingsApi
+        .getDestinations()
+        .then((res) => {
+          if (Array.isArray(res?.suggested)) setSuggestedDestinations(res.suggested);
+          if (Array.isArray(res?.inspirationTabs)) setInspirationTabs(res.inspirationTabs);
+        })
+        .catch(() => {});
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadCatalog]);
@@ -503,6 +512,7 @@ function AirbnbShell() {
           setActivePage('discovery');
         }}
         searchState={searchState}
+        suggestedDestinations={suggestedDestinations}
         onUpdateSearch={(patch) => setSearchState((prev) => ({ ...prev, ...patch }))}
         onSubmitSearch={() => {
           setActivePage('results');
@@ -740,6 +750,7 @@ function AirbnbShell() {
       <Footer
         currency={currency}
         language={language}
+        inspirationTabs={inspirationTabs}
         onSelectDestination={(destName) => {
           setActivePillar('homes');
           setSearchState((prev) => ({ ...prev, where: destName }));

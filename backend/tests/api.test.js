@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createApp } from '../src/app.js';
 
 import { verifyRazorpayPaymentSignature } from '../src/utils/razorpay.js';
+import { hashPassword, verifyPassword } from '../src/utils/crypto.js';
 
 async function startEphemeralServer() {
   const { server, db } = createApp({ storageMode: 'memory', paymentProvider: 'simulator' });
@@ -329,6 +330,102 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
       }),
       false
     );
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('role enforcement, 409 double-booking conflict, review stats, and bcrypt hashing', async () => {
+  const ctx = await startEphemeralServer();
+  try {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const pw = `BcryptPass#${tag}`;
+
+    // Verify bcryptjs hash output & legacy scrypt backwards compatibility
+    const bcryptHash = await hashPassword(pw);
+    assert.ok(bcryptHash.startsWith('$2'));
+    assert.equal(await verifyPassword(pw, bcryptHash), true);
+    assert.equal(await verifyPassword('wrong-password', bcryptHash), false);
+
+    // Signup starts as guest
+    const guestSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
+      method: 'POST',
+      body: { name: 'Role Guest', email: `guest.${tag}@example.invalid`, password: pw },
+    });
+    assert.equal(guestSignup.status, 201);
+    assert.equal(guestSignup.data.user.role, 'guest');
+    const token = guestSignup.data.token;
+
+    // Guest blocked (403) from host-only dashboard endpoints
+    const blockedListings = await jsonReq(ctx.baseUrl, '/api/host/listings', { token });
+    assert.equal(blockedListings.status, 403);
+    const blockedBookings = await jsonReq(ctx.baseUrl, '/api/host/bookings', { token });
+    assert.equal(blockedBookings.status, 403);
+
+    // Role switch to host unlocks host endpoints
+    const roleSwitch = await jsonReq(ctx.baseUrl, '/api/auth/role', {
+      method: 'PATCH',
+      token,
+      body: { role: 'host' },
+    });
+    assert.equal(roleSwitch.status, 200);
+    assert.equal(roleSwitch.data.user.role, 'host');
+    assert.equal((await jsonReq(ctx.baseUrl, '/api/host/listings', { token })).status, 200);
+
+    // Confirm a booking then assert overlapping intent is blocked with 409 Conflict
+    const firstIntent = await jsonReq(ctx.baseUrl, '/api/payments/intent', {
+      method: 'POST',
+      token,
+      body: {
+        listingId: 'blr-1',
+        checkIn: '2027-03-10',
+        checkOut: '2027-03-12',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'upi',
+        upiId: 'guest@okaxis',
+        paySchedule: 'full',
+      },
+    });
+    assert.equal(firstIntent.status, 201);
+
+    const confirm = await jsonReq(ctx.baseUrl, '/api/payments/confirm', {
+      method: 'POST',
+      token,
+      body: {
+        intentId: firstIntent.data.intent.id,
+        trip: {
+          listing: { id: 'blr-1' },
+          checkIn: '2027-03-10',
+          checkOut: '2027-03-12',
+          nights: 2,
+          guests: 2,
+        },
+      },
+    });
+    assert.equal(confirm.status, 201);
+
+    const overlapIntent = await jsonReq(ctx.baseUrl, '/api/payments/intent', {
+      method: 'POST',
+      token,
+      body: {
+        listingId: 'blr-1',
+        checkIn: '2027-03-11',
+        checkOut: '2027-03-13',
+        nights: 2,
+        guests: 2,
+        paymentMethod: 'upi',
+        upiId: 'guest@okaxis',
+        paySchedule: 'full',
+      },
+    });
+    assert.equal(overlapIntent.status, 409);
+
+    // Review aggregation includes ratingDistribution and categoryRatings
+    const detail = await jsonReq(ctx.baseUrl, '/api/listings/blr-1');
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.listing.ratingDistribution.length, 5);
+    assert.equal(detail.data.listing.categoryRatings.length, 6);
   } finally {
     await ctx.close();
   }

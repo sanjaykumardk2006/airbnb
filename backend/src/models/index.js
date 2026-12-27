@@ -35,6 +35,37 @@ const UserStateSchema = new Schema(
   { collection: 'user_states', versionKey: false, strict: false }
 );
 
+const ListingSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true, index: true },
+    ownerId: { type: String, default: null, index: true },
+    isCatalogSeed: { type: Boolean, default: false, index: true },
+    sortOrder: { type: Number, default: 0, index: true },
+    pillar: { type: String, default: 'homes', index: true },
+    sectionId: { type: String, default: 'bengaluru', index: true },
+    city: { type: String, required: true, index: true },
+    neighborhood: { type: String, default: 'Central' },
+    title: { type: String, required: true },
+    fullTitle: { type: String, default: '' },
+    description: { type: String, default: '' },
+    propertyType: { type: String, default: 'Flat' },
+    placeScope: { type: String, default: 'Entire home' },
+    pricePerNight: { type: Number, required: true, min: 500 },
+    guests: { type: Number, default: 2 },
+    bedrooms: { type: Number, default: 1 },
+    beds: { type: Number, default: 1 },
+    bathrooms: { type: Number, default: 1 },
+    allowsPets: { type: Boolean, default: false },
+    instantBook: { type: Boolean, default: true },
+    selfCheckIn: { type: Boolean, default: true },
+    amenities: { type: [String], default: [] },
+    images: { type: [String], default: [] },
+    createdAt: { type: String, default: () => new Date().toISOString(), index: true },
+    updatedAt: { type: String, default: undefined },
+  },
+  { collection: 'listings', versionKey: false, strict: false }
+);
+
 const CustomListingSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
@@ -194,6 +225,7 @@ export function createModels(conn) {
   return {
     User: model('User', UserSchema),
     UserState: model('UserState', UserStateSchema),
+    Listing: model('Listing', ListingSchema),
     CustomListing: model('CustomListing', CustomListingSchema),
     CustomReview: model('CustomReview', CustomReviewSchema),
     Trip: model('Trip', TripSchema),

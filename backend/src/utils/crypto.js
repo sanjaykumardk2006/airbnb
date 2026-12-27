@@ -1,17 +1,19 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import bcrypt from 'bcryptjs';
 
 const scryptAsync = promisify(crypto.scrypt);
-const KEY_LENGTH = 64;
+const BCRYPT_ROUNDS = 10;
 
 export async function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = await scryptAsync(password, salt, KEY_LENGTH);
-  return `scrypt$${salt}$${Buffer.from(derived).toString('hex')}`;
+  return bcrypt.hash(password, BCRYPT_ROUNDS);
 }
 
 export async function verifyPassword(password, storedHash) {
   if (!storedHash || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+    return bcrypt.compare(password, storedHash);
+  }
   const parts = storedHash.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
 
