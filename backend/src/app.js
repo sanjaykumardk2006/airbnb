@@ -1,20 +1,43 @@
 import http from 'node:http';
+import express from 'express';
 import { config } from './config.js';
 import { createDatabase } from './store/db.js';
-import { handleAuthRoutes } from './routes/auth.js';
+import { createAuthRouter } from './routes/auth.js';
 import { handleBookingRoutes } from './routes/bookings.js';
-import { handleListingRoutes } from './routes/listings.js';
-import { handleHostRoutes } from './routes/host.js';
+import { createListingsRouter } from './routes/listings.js';
+import { createHostRouter } from './routes/host.js';
 import { handlePaymentRoutes } from './routes/payments.js';
 import { handleSupportRoutes } from './routes/support.js';
 import { handleUpdateRoutes } from './routes/updates.js';
 import { handleUserRoutes } from './routes/user.js';
-import { createRateLimiter } from './middleware/rateLimit.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import { applySecurityHeaders } from './middleware/security.js';
+import { applyCors, sendError, sendJson, stripUnsafeKeys } from './utils/http.js';
 import { isRazorpayConfigured } from './utils/razorpay.js';
 import { isStripeConfigured } from './utils/stripe.js';
-import { applyCors, sendError, sendJson } from './utils/http.js';
+
+function adaptUrlHandler(fn) {
+  return async (req, res, next) => {
+    const host = req.headers.host || '127.0.0.1';
+    const url = new URL(req.originalUrl || '/', `http://${host}`);
+    const handled = await fn(req, res, url);
+    if (!handled && !res.writableEnded) {
+      next();
+    }
+  };
+}
+
+function adaptPathHandler(fn) {
+  return async (req, res, next) => {
+    const host = req.headers.host || '127.0.0.1';
+    const { pathname } = new URL(req.originalUrl || '/', `http://${host}`);
+    const handled = await fn(req, res, pathname);
+    if (!handled && !res.writableEnded) {
+      next();
+    }
+  };
+}
 
 export function createApp({
   dataFile,
@@ -32,6 +55,7 @@ export function createApp({
     mongoUri,
     mongoDbName,
   });
+
   const authRateLimiter = createRateLimiter({
     windowMs: config.rateLimitWindowMs,
     maxRequests: rateLimitMaxAuth,
@@ -41,73 +65,85 @@ export function createApp({
     maxRequests: config.rateLimitMaxPayments,
   });
 
-  const server = http.createServer(async (req, res) => {
-    try {
-      const host = req.headers.host || '127.0.0.1';
-      const url = new URL(req.url || '/', `http://${host}`);
-      const { pathname } = url;
+  const app = express();
+  app.disable('x-powered-by');
 
-      applySecurityHeaders(req, res, pathname);
-      applyCors(req, res, config.corsOrigin);
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/health') {
-        let dbConnected = true;
-        try {
-          if (typeof db.ping === 'function') await db.ping();
-        } catch {
-          dbConnected = false;
-        }
-        return sendJson(res, dbConnected ? 200 : 503, {
-          status: dbConnected ? 'ok' : 'degraded',
-          ok: dbConnected,
-          service: 'airbnb-india-backend',
-          storageMode: db.storageMode,
-          dbConnected,
-          dbName: db.storageMode === 'mongodb' ? db.dbName : undefined,
-          razorpayConfigured: paymentProvider !== 'simulator' && isRazorpayConfigured(),
-          stripeConfigured: paymentProvider !== 'simulator' && isStripeConfigured(),
-          timestamp: new Date().toISOString(),
-        });
-      }
-
-      if (
-        req.method === 'POST' &&
-        (pathname === '/api/auth/login' ||
-          pathname === '/api/auth/signup' ||
-          pathname === '/api/auth/change-password')
-      ) {
-        const allowed = authRateLimiter(req, res, 'auth');
-        if (!allowed) return;
-      }
-
-      if (
-        req.method === 'POST' &&
-        ((pathname.startsWith('/api/payments/') && pathname !== '/api/payments/webhook/stripe') ||
-          pathname === '/api/user/trips')
-      ) {
-        const allowed = paymentRateLimiter(req, res, 'payments');
-        if (!allowed) return;
-      }
-
-      if ((await handleAuthRoutes(req, res, pathname, db)) || res.writableEnded) return;
-      if ((await handleBookingRoutes(req, res, url, db)) || res.writableEnded) return;
-      if ((await handlePaymentRoutes(req, res, pathname, db, { paymentProvider })) || res.writableEnded) return;
-      if ((await handleListingRoutes(req, res, url, db)) || res.writableEnded) return;
-      if ((await handleHostRoutes(req, res, url, db)) || res.writableEnded) return;
-      if ((await handleSupportRoutes(req, res, pathname, db)) || res.writableEnded) return;
-      if ((await handleUpdateRoutes(req, res, pathname, db)) || res.writableEnded) return;
-      if ((await handleUserRoutes(req, res, pathname, db)) || res.writableEnded) return;
-
-      return sendError(res, 404, `Route not found: ${req.method} ${pathname}`);
-    } catch (err) {
-      return errorHandler(err, req, res);
+  app.use((req, res, next) => {
+    const host = req.headers.host || '127.0.0.1';
+    const { pathname } = new URL(req.originalUrl || '/', `http://${host}`);
+    applySecurityHeaders(req, res, pathname);
+    applyCors(req, res);
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
     }
+    next();
   });
 
-  return { server, db };
+  app.use(
+    express.json({
+      limit: '256kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    })
+  );
+
+  app.use((req, _res, next) => {
+    if (req.body && typeof req.body === 'object') {
+      req.body = stripUnsafeKeys(req.body);
+    }
+    next();
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    let dbConnected = true;
+    try {
+      if (typeof db.ping === 'function') await db.ping();
+    } catch {
+      dbConnected = false;
+    }
+    return sendJson(res, dbConnected ? 200 : 503, {
+      status: dbConnected ? 'ok' : 'degraded',
+      ok: dbConnected,
+      service: 'airbnb-india-backend',
+      framework: 'express',
+      odm: db.storageMode === 'mongodb' ? 'mongoose' : db.storageMode,
+      storageMode: db.storageMode,
+      dbConnected,
+      dbName: db.storageMode === 'mongodb' ? db.dbName : undefined,
+      razorpayConfigured: paymentProvider !== 'simulator' && isRazorpayConfigured(),
+      stripeConfigured: paymentProvider !== 'simulator' && isStripeConfigured(),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.post(['/api/auth/login', '/api/auth/signup', '/api/auth/change-password'], (req, res, next) => {
+    if (!authRateLimiter(req, res, 'auth')) return;
+    next();
+  });
+
+  app.post(
+    ['/api/payments/intent', '/api/payments/confirm', '/api/payments/trips/:id/settle', '/api/user/trips'],
+    (req, res, next) => {
+      if (!paymentRateLimiter(req, res, 'payments')) return;
+      next();
+    }
+  );
+
+  // Express modular routers (Module 1)
+  app.use('/api/auth', createAuthRouter(db));
+  app.use('/api/host', createHostRouter(db));
+  app.use(adaptUrlHandler((req, res, url) => handleBookingRoutes(req, res, url, db)));
+  app.use('/api', createListingsRouter(db));
+  app.use(adaptPathHandler((req, res, pathname) => handlePaymentRoutes(req, res, pathname, db, { paymentProvider })));
+  app.use(adaptPathHandler((req, res, pathname) => handleSupportRoutes(req, res, pathname, db)));
+  app.use(adaptPathHandler((req, res, pathname) => handleUpdateRoutes(req, res, pathname, db)));
+  app.use(adaptPathHandler((req, res, pathname) => handleUserRoutes(req, res, pathname, db)));
+
+  app.use((req, res) => sendError(res, 404, `Route not found: ${req.method} ${req.path}`));
+  app.use(errorHandler);
+
+  const server = http.createServer(app);
+  return { server, app, db };
 }

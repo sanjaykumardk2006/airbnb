@@ -209,7 +209,7 @@ export function Header({
             {/* Right Actions */}
             <div className="ab-header-right">
               <button type="button" className="ab-host-link" onClick={onOpenHost}>
-                Become a host
+                {currentUser?.role === 'host' ? 'Host Dashboard' : 'Become a host'}
               </button>
 
               <button

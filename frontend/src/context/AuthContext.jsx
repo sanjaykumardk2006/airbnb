@@ -94,6 +94,16 @@ export function AuthProvider({ children, onHydrateResources }) {
     return res.user;
   }
 
+  async function updateUserRole(role) {
+    const res = await authApi.updateRole(role);
+    setCurrentUser(res.user);
+    return res.user;
+  }
+
+  function syncUser(nextUser) {
+    if (nextUser) setCurrentUser(nextUser);
+  }
+
   async function changePassword(payload) {
     const res = await authApi.changePassword(payload);
     if (onHydrateResources && Array.isArray(res.notifications)) {
@@ -127,6 +137,8 @@ export function AuthProvider({ children, onHydrateResources }) {
         closeAuth,
         handleAuthSuccess,
         updateUserProfile,
+        updateUserRole,
+        syncUser,
         changePassword,
         logout,
         profileCompletion,

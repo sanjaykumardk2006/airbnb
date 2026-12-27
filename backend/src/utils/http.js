@@ -2,7 +2,7 @@ import { config } from '../config.js';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function stripUnsafeKeys(value) {
+export function stripUnsafeKeys(value) {
   if (Array.isArray(value)) return value.map(stripUnsafeKeys);
   if (value && typeof value === 'object') {
     const clean = {};
@@ -50,12 +50,7 @@ export function applyCors(req, res) {
 }
 
 export function sendJson(res, statusCode, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
-  });
-  res.end(body);
+  res.status(statusCode).json(data);
   return true;
 }
 
@@ -70,6 +65,16 @@ export function sendError(res, statusCode, message, details = null) {
 }
 
 export async function readRawBody(req, maxBytes = 1024 * 256) {
+  if (Buffer.isBuffer(req.rawBody)) {
+    return req.rawBody;
+  }
+  if (Buffer.isBuffer(req.body)) {
+    return req.body;
+  }
+  if (req.body && typeof req.body === 'object') {
+    return Buffer.from(JSON.stringify(req.body), 'utf8');
+  }
+
   const chunks = [];
   let total = 0;
 
@@ -87,6 +92,9 @@ export async function readRawBody(req, maxBytes = 1024 * 256) {
 }
 
 export async function readJsonBody(req, maxBytes = 1024 * 64) {
+  if (req.body !== undefined) {
+    return stripUnsafeKeys(req.body && typeof req.body === 'object' ? req.body : {});
+  }
   const buf = await readRawBody(req, maxBytes);
   if (buf.length === 0) return {};
   const raw = buf.toString('utf8').trim();

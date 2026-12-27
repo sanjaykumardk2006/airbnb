@@ -1,3 +1,4 @@
+import express from 'express';
 import {
   ALL_LISTINGS,
   EXPERIENCES,
@@ -11,23 +12,73 @@ import {
   SERVICE_SECTIONS,
 } from '../data/catalog.js';
 import { FOOTER_INSPIRATION_TABS, SUGGESTED_DESTINATIONS } from '../data/destinations.js';
-import { requireAuth } from '../middleware/auth.js';
+import { createAuthMiddleware } from '../middleware/auth.js';
 import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { escapeRegExp, parseOptionalNumber } from '../utils/validate.js';
 
+function computeReviewStats(reviews, baseRating, baseCount) {
+  if (!reviews || reviews.length === 0) {
+    return { rating: baseRating || 4.9, reviewsCount: baseCount || 0 };
+  }
+  const hasExplicitCategories = reviews.some(
+    (r) =>
+      r.cleanliness !== undefined ||
+      r.accuracy !== undefined ||
+      r.checkIn !== undefined ||
+      r.communication !== undefined
+  );
+
+  const avgOf = (key, fallback) => {
+    const vals = reviews.map((r) => Number(r[key])).filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+    if (vals.length === 0) return fallback;
+    return (vals.reduce((s, n) => s + n, 0) / vals.length).toFixed(1);
+  };
+
+  const overallFallback = Number(baseRating || 4.9).toFixed(1);
+  const categories = [
+    { label: 'Cleanliness', score: avgOf('cleanliness', hasExplicitCategories ? overallFallback : '4.9') },
+    { label: 'Accuracy', score: avgOf('accuracy', overallFallback) },
+    { label: 'Check-in', score: avgOf('checkIn', '4.9') },
+    { label: 'Communication', score: avgOf('communication', overallFallback) },
+    { label: 'Location', score: avgOf('location', '4.9') },
+    { label: 'Value', score: avgOf('value', '4.8') },
+  ];
+
+  const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  for (const r of reviews) {
+    const bucket = Math.min(5, Math.max(1, Math.round(Number(r.rating || 5))));
+    counts[bucket] += 1;
+  }
+  const distribution = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: counts[star],
+    pct: Math.round((counts[star] / Math.max(1, reviews.length)) * 100),
+  }));
+
+  return { categoryRatings: categories, ratingDistribution: distribution };
+}
+
 function mergeListingReviews(listing, customReviewsMap) {
   const custom = customReviewsMap[listing.id] || [];
-  if (custom.length === 0) return listing;
   const merged = [...custom, ...(listing.reviews || [])];
-  const baseSum = (listing.rating || 4.9) * (listing.reviewsCount || 10);
+  if (custom.length === 0) {
+    const stats = computeReviewStats(merged, listing.rating, listing.reviewsCount);
+    return {
+      ...listing,
+      ...stats,
+    };
+  }
+  const baseSum = (listing.rating || 4.9) * (listing.reviewsCount || 0);
   const customSum = custom.reduce((s, r) => s + Number(r.rating || 5), 0);
   const nextCount = (listing.reviewsCount || 0) + custom.length;
   const nextRating = Number(((baseSum + customSum) / Math.max(1, nextCount)).toFixed(2));
+  const stats = computeReviewStats(merged, nextRating, nextCount);
   return {
     ...listing,
     reviews: merged,
     reviewsCount: nextCount,
     rating: nextRating,
+    ...stats,
   };
 }
 
@@ -90,7 +141,11 @@ function filterAndSortListings(pool, customReviewsMap, searchParams) {
       if (minBedrooms > 0 && (item.bedrooms || 0) < minBedrooms) return false;
       if (minBeds > 0 && (item.beds || 0) < minBeds) return false;
       if (minBathrooms > 0 && (item.bathrooms || 0) < minBathrooms) return false;
-      if (propertyType && propertyType !== 'Any type' && (item.placeScope || item.propertyType) !== propertyType) {
+      if (
+        propertyType &&
+        propertyType !== 'Any type' &&
+        (item.placeScope || item.propertyType) !== propertyType
+      ) {
         return false;
       }
       if (propertyKinds.length > 0 && !propertyKinds.includes(item.propertyType)) {
@@ -105,7 +160,10 @@ function filterAndSortListings(pool, customReviewsMap, searchParams) {
       if (amenities.length > 0 && !amenities.every((a) => (item.amenities || []).includes(a))) {
         return false;
       }
-      if (accessibility.length > 0 && !accessibility.every((a) => (item.accessibility || []).includes(a))) {
+      if (
+        accessibility.length > 0 &&
+        !accessibility.every((a) => (item.accessibility || []).includes(a))
+      ) {
         return false;
       }
       if (hostLanguages.length > 0) {
@@ -127,17 +185,19 @@ function filterAndSortListings(pool, customReviewsMap, searchParams) {
   return { filtered, bounds: hasBounds ? { north, south, east, west } : null };
 }
 
-export async function handleListingRoutes(req, res, url, db) {
-  const { pathname, searchParams } = url;
+export function createListingsRouter(db) {
+  const router = express.Router();
+  const requireUser = createAuthMiddleware(db);
 
-  if (req.method === 'GET' && pathname === '/api/destinations') {
+  router.get('/destinations', (_req, res) => {
     return sendJson(res, 200, {
       suggested: SUGGESTED_DESTINATIONS,
       inspirationTabs: FOOTER_INSPIRATION_TABS,
     });
-  }
+  });
 
-  if (req.method === 'GET' && (pathname === '/api/listings' || pathname === '/api/map/listings')) {
+  async function handleCollection(req, res, isMapEndpoint) {
+    const searchParams = new URL(req.originalUrl, 'http://127.0.0.1').searchParams;
     const numericChecks = [
       parseOptionalNumber(searchParams.get('minPrice'), 'minPrice', { min: 0 }),
       parseOptionalNumber(searchParams.get('maxPrice'), 'maxPrice', { min: 0 }),
@@ -168,7 +228,7 @@ export async function handleListingRoutes(req, res, url, db) {
 
     const { filtered, bounds } = filterAndSortListings(pool, customReviewsMap, searchParams);
 
-    if (pathname === '/api/map/listings') {
+    if (isMapEndpoint) {
       const prices = filtered.map((x) => Number(x.pricePerNight || 0)).filter(Boolean);
       const citySet = Array.from(new Set(filtered.map((x) => x.city).filter(Boolean)));
       return sendJson(res, 200, {
@@ -202,12 +262,26 @@ export async function handleListingRoutes(req, res, url, db) {
     });
   }
 
-  const reviewMatch = pathname.match(/^\/api\/listings\/([^/]+)\/reviews$/);
-  if (req.method === 'POST' && reviewMatch) {
-    const user = await requireAuth(req, res, db);
-    if (!user) return true;
+  router.get('/listings', (req, res) => handleCollection(req, res, false));
+  router.get('/map/listings', (req, res) => handleCollection(req, res, true));
 
-    const listingId = safeDecodeParam(reviewMatch[1]);
+  router.get('/listings/:id', async (req, res) => {
+    const listingId = safeDecodeParam(req.params.id);
+    const [customListings, customReviews] = await Promise.all([
+      db.getCustomListings(),
+      db.getCustomReviews(listingId),
+    ]);
+    const item = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    if (!item) {
+      return sendError(res, 404, 'Listing not found.');
+    }
+    return sendJson(res, 200, {
+      listing: mergeListingReviews(item, { [listingId]: customReviews }),
+    });
+  });
+
+  router.post('/listings/:id/reviews', requireUser, async (req, res) => {
+    const listingId = safeDecodeParam(req.params.id);
     const customListings = await db.getCustomListings();
     const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
     if (!target) {
@@ -224,23 +298,46 @@ export async function handleListingRoutes(req, res, url, db) {
       return sendError(res, 400, 'Please write a review (at least 5 characters).');
     }
 
+    const verifiedBooking = await db.hasBookingForListing(req.user.id, listingId);
+    const subScore = (val) => {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 1 && n <= 5 ? n : rating;
+    };
+
     const customReviews = await db.addReview(listingId, {
-      author: user.name,
-      city: String(body.city || 'India').trim(),
+      userId: req.user.id,
+      author: req.user.name,
+      city: String(body.city || req.user.location || 'India').trim(),
       rating,
+      cleanliness: subScore(body.cleanliness),
+      accuracy: subScore(body.accuracy),
+      checkIn: subScore(body.checkIn),
+      communication: subScore(body.communication),
+      location: subScore(body.location),
+      value: subScore(body.value),
+      verifiedBooking,
       text,
     });
 
     const updated = mergeListingReviews(target, { [listingId]: customReviews });
     return sendJson(res, 201, { listing: updated });
-  }
+  });
 
-  const reportMatch = pathname.match(/^\/api\/listings\/([^/]+)\/report$/);
-  if (req.method === 'POST' && reportMatch) {
-    const user = await requireAuth(req, res, db);
-    if (!user) return true;
+  router.delete('/listings/:id/reviews/:reviewId', requireUser, async (req, res) => {
+    const listingId = safeDecodeParam(req.params.id);
+    const reviewId = safeDecodeParam(req.params.reviewId);
+    const customListings = await db.getCustomListings();
+    const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
+    if (!target) {
+      return sendError(res, 404, 'Listing not found.');
+    }
+    const customReviews = await db.deleteReview(req.user.id, listingId, reviewId);
+    const updated = mergeListingReviews(target, { [listingId]: customReviews });
+    return sendJson(res, 200, { listing: updated });
+  });
 
-    const listingId = safeDecodeParam(reportMatch[1]);
+  router.post('/listings/:id/report', requireUser, async (req, res) => {
+    const listingId = safeDecodeParam(req.params.id);
     const customListings = await db.getCustomListings();
     const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
     if (!target) {
@@ -258,26 +355,10 @@ export async function handleListingRoutes(req, res, url, db) {
       listingId,
       reason,
       details,
-      reporterId: user.id,
+      reporterId: req.user.id,
     });
     return sendJson(res, 201, { report });
-  }
+  });
 
-  const singleMatch = pathname.match(/^\/api\/listings\/([^/]+)$/);
-  if (req.method === 'GET' && singleMatch) {
-    const listingId = safeDecodeParam(singleMatch[1]);
-    const [customListings, customReviews] = await Promise.all([
-      db.getCustomListings(),
-      db.getCustomReviews(listingId),
-    ]);
-    const item = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
-    if (!item) {
-      return sendError(res, 404, 'Listing not found.');
-    }
-    return sendJson(res, 200, {
-      listing: mergeListingReviews(item, { [listingId]: customReviews }),
-    });
-  }
-
-  return false;
+  return router;
 }

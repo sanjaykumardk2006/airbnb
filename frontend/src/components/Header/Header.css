@@ -703,10 +703,12 @@
   border: 1.5px solid var(--ink-primary);
 }
 
-.ab-cal-day.is-past {
+.ab-cal-day.is-past,
+.ab-cal-day.is-booked {
   color: var(--ink-subtle);
-  cursor: default;
+  cursor: not-allowed;
   text-decoration: line-through;
+  opacity: 0.55;
 }
 
 .ab-cal-day.is-in-range {

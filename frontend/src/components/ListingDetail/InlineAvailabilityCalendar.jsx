@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from '../icons/AirbnbIcons';
 import { formatShortDate, isSameDay } from '../../utils/dates';
 
@@ -8,22 +8,68 @@ function addMonths(date, count) {
   return new Date(date.getFullYear(), date.getMonth() + count, 1);
 }
 
+function parseLocalYmd(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
 export function InlineAvailabilityCalendar({
   city,
   checkIn,
   checkOut,
   nights,
+  bookedRanges = [],
   onChangeDates,
 }) {
-  const [baseMonth, setBaseMonth] = useState(new Date(2026, 11, 1));
-  const today = new Date(2026, 11, 5);
-  today.setHours(0, 0, 0, 0);
+  const today = useMemo(() => {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    return now;
+  }, []);
+
+  const [baseMonth, setBaseMonth] = useState(() => {
+    const anchor = checkIn instanceof Date && !Number.isNaN(checkIn.getTime()) ? checkIn : today;
+    return new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  });
+
+  const parsedBookedRanges = useMemo(() => {
+    return (Array.isArray(bookedRanges) ? bookedRanges : [])
+      .map((r) => ({
+        start: parseLocalYmd(r?.checkIn),
+        end: parseLocalYmd(r?.checkOut),
+      }))
+      .filter((r) => r.start && r.end && r.end > r.start);
+  }, [bookedRanges]);
+
+  function isDayBooked(day) {
+    const t = day.getTime();
+    return parsedBookedRanges.some((r) => t >= r.start.getTime() && t < r.end.getTime());
+  }
+
+  function doesRangeOverlapBooked(startDay, endDay) {
+    const startT = startDay.getTime();
+    const endT = endDay.getTime();
+    return parsedBookedRanges.some(
+      (r) => startT < r.end.getTime() && r.start.getTime() < endT
+    );
+  }
 
   function handleDayClick(day) {
-    if (day < today) return;
+    if (day < today || isDayBooked(day)) return;
     if (!checkIn || (checkIn && checkOut)) {
       onChangeDates(day, null);
     } else if (day <= checkIn) {
+      onChangeDates(day, null);
+    } else if (doesRangeOverlapBooked(checkIn, day)) {
       onChangeDates(day, null);
     } else {
       onChangeDates(checkIn, day);
@@ -45,6 +91,8 @@ export function InlineAvailabilityCalendar({
     for (let d = 1; d <= daysCount; d += 1) {
       const dateObj = new Date(y, m, d);
       const isPast = dateObj < today;
+      const isBooked = !isPast && isDayBooked(dateObj);
+      const isDisabled = isPast || isBooked;
       const isStart = isSameDay(dateObj, checkIn);
       const isEnd = isSameDay(dateObj, checkOut);
       const inRange =
@@ -57,10 +105,17 @@ export function InlineAvailabilityCalendar({
         <button
           key={d}
           type="button"
-          disabled={isPast}
+          disabled={isDisabled}
+          title={isBooked ? 'Already booked' : undefined}
+          aria-label={
+            isBooked
+              ? `${formatShortDate(dateObj)} - unavailable, already booked`
+              : formatShortDate(dateObj)
+          }
           className={[
             'ab-cal-day',
             isPast ? 'is-past' : '',
+            isBooked ? 'is-booked' : '',
             isStart ? 'is-start' : '',
             isEnd ? 'is-end' : '',
             inRange ? 'is-in-range' : '',

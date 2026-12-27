@@ -39,6 +39,7 @@ test('health, listings filters, malformed input validation, and central error sh
     const health = await jsonReq(ctx.baseUrl, '/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
+    assert.equal(health.data.framework, 'express');
     assert.equal(health.data.storageMode, 'memory');
 
     const listings = await jsonReq(ctx.baseUrl, '/api/listings?pillar=homes&where=Bengaluru');
@@ -109,7 +110,12 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     });
     assert.equal(signupA.status, 201);
     assert.ok(signupA.data.token);
+    assert.equal(signupA.data.user.role, 'guest');
     const tokenA = signupA.data.token;
+
+    // Guest cannot access host-only earnings/bookings before becoming a host (403)
+    const guestHostBookings = await jsonReq(ctx.baseUrl, '/api/host/bookings', { token: tokenA });
+    assert.equal(guestHostBookings.status, 403);
 
     // Duplicate email returns 409
     const dupSignup = await jsonReq(ctx.baseUrl, '/api/auth/signup', {
@@ -136,6 +142,7 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
       },
     });
     assert.equal(createdHost.status, 201);
+    assert.equal(createdHost.data.user?.role, 'host');
     const hostListingId = createdHost.data.listing.id;
 
     // Signup user B and verify ownership enforcement (403)
@@ -201,14 +208,64 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     assert.equal(payHistory.data.payments[0]?.method, 'upi');
     assert.equal(payHistory.data.payments[0]?.methodDetail, `UPI (user.${runTag}@okicici)`);
 
-    // Verify owner CRUD on host listing (update -> list -> delete -> 404 on refetch)
+    // Verify GET /api/host/bookings returns guest booking for host's listing
+    const hostBookingIntent = await jsonReq(ctx.baseUrl, '/api/payments/intent', {
+      method: 'POST',
+      token: tokenB,
+      headers: { 'Idempotency-Key': `idem-host-${runTag}` },
+      body: {
+        listingId: hostListingId,
+        checkIn: '2027-01-10',
+        checkOut: '2027-01-12',
+        guests: 2,
+        paymentMethod: 'upi',
+        upiId: `user.${runTag}@okicici`,
+      },
+    });
+    assert.equal(hostBookingIntent.status, 201);
+    const hostBookingConfirm = await jsonReq(ctx.baseUrl, '/api/payments/confirm', {
+      method: 'POST',
+      token: tokenB,
+      body: {
+        intentId: hostBookingIntent.data.intent.id,
+        trip: { listing: { id: hostListingId }, checkIn: '2027-01-10', checkOut: '2027-01-12', nights: 2, guests: 2 },
+      },
+    });
+    assert.equal(hostBookingConfirm.status, 201);
+
+    const hostBookingsRes = await jsonReq(ctx.baseUrl, '/api/host/bookings', { token: tokenA });
+    assert.equal(hostBookingsRes.status, 200);
+    assert.equal(hostBookingsRes.data.bookings.length, 1);
+
+    // Review create + dynamic aggregation + delete CRUD
+    const revCreate = await jsonReq(ctx.baseUrl, `/api/listings/${hostListingId}/reviews`, {
+      method: 'POST',
+      token: tokenB,
+      body: { rating: 5, cleanliness: 5, accuracy: 5, text: 'Spacious sunlit room and smooth host checkin!' },
+    });
+    assert.equal(revCreate.status, 201);
+    assert.equal(revCreate.data.listing.reviews[0]?.verifiedBooking, true);
+    assert.ok(Array.isArray(revCreate.data.listing.categoryRatings));
+    const revId = revCreate.data.listing.reviews[0].id;
+
+    // Guest A (host) can moderate or author can delete; verify author B delete works (200)
+    const revDelete = await jsonReq(ctx.baseUrl, `/api/listings/${hostListingId}/reviews/${revId}`, {
+      method: 'DELETE',
+      token: tokenB,
+    });
+    assert.equal(revDelete.status, 200);
+    assert.equal(revDelete.data.listing.reviews.length, 0);
+
+    // Verify owner CRUD on host listing (update multiple fields -> list -> delete -> 404 on refetch)
     const ownerPatch = await jsonReq(ctx.baseUrl, `/api/host/listings/${hostListingId}`, {
       method: 'PATCH',
       token: tokenA,
-      body: { pricePerNight: 4250 },
+      body: { title: `Updated ${runTag}`, pricePerNight: 4250, bedrooms: 2 },
     });
     assert.equal(ownerPatch.status, 200);
+    assert.equal(ownerPatch.data.listing.title, `Updated ${runTag}`);
     assert.equal(ownerPatch.data.listing.pricePerNight, 4250);
+    assert.equal(ownerPatch.data.listing.bedrooms, 2);
 
     const ownerDelete = await jsonReq(ctx.baseUrl, `/api/host/listings/${hostListingId}`, {
       method: 'DELETE',
@@ -226,7 +283,8 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
       { method: 'PATCH', token: tokenB }
     );
     assert.equal(cancelTripRes.status, 200);
-    assert.equal(cancelTripRes.data.trips[0]?.status, 'cancelled');
+    const cancelledTrip = cancelTripRes.data.trips.find((t) => t.id === confirmRes.data.trip.id);
+    assert.equal(cancelledTrip?.status, 'cancelled');
 
     const wlPut = await jsonReq(ctx.baseUrl, '/api/user/wishlist', {
       method: 'PUT',

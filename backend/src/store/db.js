@@ -159,7 +159,7 @@ export class JsonDatabase {
     return data.users.find((u) => u.id === userId) || null;
   }
 
-  async createUser({ name, email, phone, passwordHash }) {
+  async createUser({ name, email, phone, role = 'guest', passwordHash }) {
     return this.mutate((data) => {
       const normEmail = normalizeEmail(email);
       const normPhone = normalizePhone(phone);
@@ -181,6 +181,7 @@ export class JsonDatabase {
         email: normEmail || null,
         phone: normPhone || null,
         contact: normEmail || normPhone,
+        role: role === 'host' ? 'host' : 'guest',
         passwordHash,
         createdAt: new Date().toISOString(),
       };
@@ -195,6 +196,28 @@ export class JsonDatabase {
       data.messages[user.id] = {};
       data.payments[user.id] = [];
       return sanitizeUser(user);
+    });
+  }
+
+  async setUserRole(userId, role) {
+    if (role !== 'guest' && role !== 'host') {
+      const err = new Error('Role must be either "guest" or "host".');
+      err.statusCode = 400;
+      throw err;
+    }
+    return this.mutate((data) => {
+      const idx = data.users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        const err = new Error('Account not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      data.users[idx] = {
+        ...data.users[idx],
+        role,
+        updatedAt: new Date().toISOString(),
+      };
+      return sanitizeUser(data.users[idx]);
     });
   }
 
@@ -508,6 +531,14 @@ export class JsonDatabase {
         createdAt: new Date().toISOString(),
       };
       data.customListings.unshift(created);
+      const uIdx = data.users.findIndex((u) => u.id === userId);
+      let updatedUser = null;
+      if (uIdx !== -1 && data.users[uIdx].role !== 'host') {
+        data.users[uIdx] = { ...data.users[uIdx], role: 'host', updatedAt: new Date().toISOString() };
+        updatedUser = sanitizeUser(data.users[uIdx]);
+      } else if (uIdx !== -1) {
+        updatedUser = sanitizeUser(data.users[uIdx]);
+      }
       if (!Array.isArray(data.notifications[userId])) {
         data.notifications[userId] = [];
       }
@@ -522,6 +553,7 @@ export class JsonDatabase {
       });
       return {
         listing: created,
+        user: updatedUser,
         notifications: data.notifications[userId],
       };
     });
@@ -537,6 +569,13 @@ export class JsonDatabase {
     return data.customReviews || {};
   }
 
+  async hasBookingForListing(userId, listingId) {
+    if (!userId || !listingId) return false;
+    const data = await this.read();
+    const list = data.trips[userId] || [];
+    return list.some((t) => t.status !== 'cancelled' && t.listing?.id === listingId);
+  }
+
   async addReview(listingId, review) {
     return this.mutate((data) => {
       if (!Array.isArray(data.customReviews[listingId])) {
@@ -546,8 +585,31 @@ export class JsonDatabase {
         id: `rev_${crypto.randomUUID().slice(0, 8)}`,
         ...review,
         date: new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+        createdAt: new Date().toISOString(),
       };
       data.customReviews[listingId].unshift(created);
+      return data.customReviews[listingId];
+    });
+  }
+
+  async deleteReview(userId, listingId, reviewId) {
+    return this.mutate((data) => {
+      const list = data.customReviews[listingId] || [];
+      const target = list.find((r) => r.id === reviewId);
+      if (!target) {
+        const err = new Error('Review not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const hostListing = (data.customListings || []).find((l) => l.id === listingId);
+      const isAuthor = target.userId && target.userId === userId;
+      const isHost = hostListing && hostListing.ownerId === userId;
+      if (!isAuthor && !isHost) {
+        const err = new Error('You do not have permission to delete this review.');
+        err.statusCode = 403;
+        throw err;
+      }
+      data.customReviews[listingId] = list.filter((r) => r.id !== reviewId);
       return data.customReviews[listingId];
     });
   }
@@ -685,11 +747,36 @@ export class JsonDatabase {
       const allowed = {};
       if (typeof patch.title === 'string' && patch.title.trim()) allowed.title = patch.title.trim();
       if (typeof patch.description === 'string') allowed.description = patch.description.trim();
+      if (typeof patch.city === 'string' && patch.city.trim()) allowed.city = patch.city.trim();
+      if (typeof patch.neighborhood === 'string' && patch.neighborhood.trim()) {
+        allowed.neighborhood = patch.neighborhood.trim();
+      }
+      if (typeof patch.propertyType === 'string' && patch.propertyType.trim()) {
+        allowed.propertyType = patch.propertyType.trim();
+      }
+      if (typeof patch.spaceType === 'string' && patch.spaceType.trim()) {
+        allowed.placeScope = patch.spaceType === 'Private room' ? 'Room' : 'Entire home';
+      }
       if (patch.pricePerNight !== undefined) {
         const price = Number(patch.pricePerNight);
         if (Number.isFinite(price) && price >= 500) allowed.pricePerNight = Math.round(price);
       }
+      if (patch.bedrooms !== undefined && Number.isFinite(Number(patch.bedrooms))) {
+        allowed.bedrooms = Math.max(1, Number(patch.bedrooms));
+        allowed.beds = Math.max(1, Number(patch.beds || patch.bedrooms));
+      }
+      if (patch.bathrooms !== undefined && Number.isFinite(Number(patch.bathrooms))) {
+        allowed.bathrooms = Math.max(1, Number(patch.bathrooms));
+      }
+      if (patch.guests !== undefined && Number.isFinite(Number(patch.guests))) {
+        allowed.guests = Math.max(1, Number(patch.guests));
+      }
+      if (typeof patch.allowsPets === 'boolean') allowed.allowsPets = patch.allowsPets;
       if (typeof patch.instantBook === 'boolean') allowed.instantBook = patch.instantBook;
+      if (Array.isArray(patch.amenities)) allowed.amenities = patch.amenities.filter((a) => typeof a === 'string');
+      if (Array.isArray(patch.images) && patch.images.length > 0) {
+        allowed.images = patch.images.filter((u) => typeof u === 'string' && u.startsWith('http'));
+      }
       if (typeof patch.status === 'string') allowed.status = patch.status;
       data.customListings[idx] = {
         ...data.customListings[idx],
@@ -698,6 +785,27 @@ export class JsonDatabase {
       };
       return data.customListings[idx];
     });
+  }
+
+  async getHostBookings(userId) {
+    const data = await this.read();
+    const myListings = (data.customListings || []).filter((l) => l.ownerId === userId);
+    const myIds = new Set(myListings.map((l) => l.id));
+    if (myIds.size === 0) return [];
+    const results = [];
+    for (const [guestId, userTrips] of Object.entries(data.trips || {})) {
+      const guest = (data.users || []).find((u) => u.id === guestId);
+      for (const t of userTrips || []) {
+        if (myIds.has(t.listing?.id)) {
+          results.push({
+            ...t,
+            guestName: guest?.name || 'Guest',
+            guestContact: guest?.email || guest?.phone || '',
+          });
+        }
+      }
+    }
+    return results.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   }
 
   async deleteHostListing(userId, listingId) {

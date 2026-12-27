@@ -1,9 +1,31 @@
 import { useState } from 'react';
 
-export function SmartImage({ src, alt, className = '', style = {}, loading = 'lazy' }) {
-  const [failed, setFailed] = useState(false);
+function optimizeUnsplashUrl(src, maxWidth) {
+  if (!src || !maxWidth || typeof src !== 'string') return src;
+  if (!src.includes('images.unsplash.com/')) return src;
+  if (/[?&]w=\d+/.test(src)) {
+    return src.replace(/([?&])w=\d+/, `$1w=${maxWidth}`);
+  }
+  const sep = src.includes('?') ? '&' : '?';
+  return `${src}${sep}w=${maxWidth}`;
+}
 
-  if (failed || !src) {
+export function SmartImage({
+  src,
+  alt,
+  className = '',
+  style = {},
+  loading = 'lazy',
+  decoding = 'async',
+  maxWidth,
+  width,
+  height,
+  fetchPriority,
+}) {
+  const [failed, setFailed] = useState(false);
+  const resolvedSrc = optimizeUnsplashUrl(src, maxWidth);
+
+  if (failed || !resolvedSrc) {
     return (
       <div
         className={className}
@@ -27,11 +49,15 @@ export function SmartImage({ src, alt, className = '', style = {}, loading = 'la
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       className={className}
       style={style}
       loading={loading}
+      decoding={decoding}
+      width={width}
+      height={height}
+      fetchPriority={fetchPriority}
       onError={() => setFailed(true)}
     />
   );

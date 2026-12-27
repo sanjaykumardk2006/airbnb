@@ -1,13 +1,17 @@
+import express from 'express';
 import { config } from '../config.js';
-import { requireAuth } from '../middleware/auth.js';
+import { createAuthMiddleware, requireAuth } from '../middleware/auth.js';
 import { normalizeEmail, normalizePhone, sanitizeUser } from '../store/db.js';
 import { hashPassword, signToken, verifyPassword, verifyToken } from '../utils/crypto.js';
 import { readJsonBody, sendError, sendJson } from '../utils/http.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export async function handleAuthRoutes(req, res, pathname, db) {
-  if (req.method === 'POST' && pathname === '/api/auth/signup') {
+export function createAuthRouter(db) {
+  const router = express.Router();
+  const requireUser = createAuthMiddleware(db);
+
+  router.post('/signup', async (req, res) => {
     const body = await readJsonBody(req);
     if (
       (body.name !== undefined && typeof body.name !== 'string') ||
@@ -21,6 +25,7 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     const email = normalizeEmail(body.email);
     const phone = normalizePhone(body.phone);
     const password = String(body.password || '');
+    const role = body.role === 'host' ? 'host' : 'guest';
 
     if (name.length < 2) {
       return sendError(res, 400, 'Please enter your full name (at least 2 characters).');
@@ -39,8 +44,12 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     }
 
     const passwordHash = await hashPassword(password);
-    const user = await db.createUser({ name, email, phone, passwordHash });
-    const token = signToken({ sub: user.id, contact: user.contact }, config.jwtSecret, config.tokenTtlSeconds);
+    const user = await db.createUser({ name, email, phone, role, passwordHash });
+    const token = signToken(
+      { sub: user.id, contact: user.contact, role: user.role },
+      config.jwtSecret,
+      config.tokenTtlSeconds
+    );
     const resources = await db.getUserResources(user.id);
 
     return sendJson(res, 201, {
@@ -48,9 +57,9 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       user,
       ...resources,
     });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/auth/login') {
+  router.post('/login', async (req, res) => {
     const body = await readJsonBody(req);
     const rawId = body.identifier ?? body.email ?? body.phone;
     if (
@@ -77,7 +86,11 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     }
 
     const user = sanitizeUser(userRecord);
-    const token = signToken({ sub: user.id, contact: user.contact }, config.jwtSecret, config.tokenTtlSeconds);
+    const token = signToken(
+      { sub: user.id, contact: user.contact, role: user.role },
+      config.jwtSecret,
+      config.tokenTtlSeconds
+    );
     const resources = await db.getUserResources(user.id);
 
     return sendJson(res, 200, {
@@ -85,21 +98,17 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       user,
       ...resources,
     });
-  }
+  });
 
-  if (req.method === 'GET' && pathname === '/api/auth/me') {
-    const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return true;
-    const resources = await db.getUserResources(userRecord.id);
+  router.get('/me', requireUser, async (req, res) => {
+    const resources = await db.getUserResources(req.user.id);
     return sendJson(res, 200, {
-      user: sanitizeUser(userRecord),
+      user: sanitizeUser(req.user),
       ...resources,
     });
-  }
+  });
 
-  if (req.method === 'PATCH' && pathname === '/api/auth/profile') {
-    const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return true;
+  router.patch('/profile', requireUser, async (req, res) => {
     const body = await readJsonBody(req);
     const name = body.name !== undefined ? String(body.name).trim() : undefined;
     const email = body.email !== undefined ? normalizeEmail(body.email) : undefined;
@@ -118,13 +127,28 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       return sendError(res, 400, 'Please enter a valid 10-digit phone number.');
     }
 
-    const updatedUser = await db.updateUserProfile(userRecord.id, { name, email, phone, avatar, bio, location });
+    const updatedUser = await db.updateUserProfile(req.user.id, {
+      name,
+      email,
+      phone,
+      avatar,
+      bio,
+      location,
+    });
     return sendJson(res, 200, { user: updatedUser });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/auth/change-password') {
-    const userRecord = await requireAuth(req, res, db);
-    if (!userRecord) return true;
+  router.patch('/role', requireUser, async (req, res) => {
+    const body = await readJsonBody(req);
+    const nextRole = body.role === 'host' || body.role === 'guest' ? body.role : '';
+    if (!nextRole) {
+      return sendError(res, 400, 'Role must be either "guest" or "host".');
+    }
+    const updatedUser = await db.setUserRole(req.user.id, nextRole);
+    return sendJson(res, 200, { user: updatedUser });
+  });
+
+  router.post('/change-password', requireUser, async (req, res) => {
     const body = await readJsonBody(req);
     const currentPassword = String(body.currentPassword || '');
     const newPassword = String(body.newPassword || '');
@@ -132,17 +156,17 @@ export async function handleAuthRoutes(req, res, pathname, db) {
     if (!currentPassword || newPassword.length < 8) {
       return sendError(res, 400, 'Current password and a new password (min 8 chars) are required.');
     }
-    const valid = await verifyPassword(currentPassword, userRecord.passwordHash);
+    const valid = await verifyPassword(currentPassword, req.user.passwordHash);
     if (!valid) {
       return sendError(res, 401, 'Current password is incorrect.');
     }
 
     const nextHash = await hashPassword(newPassword);
-    const result = await db.updateUserPassword(userRecord.id, nextHash);
+    const result = await db.updateUserPassword(req.user.id, nextHash);
     return sendJson(res, 200, { ok: true, notifications: result.notifications });
-  }
+  });
 
-  if (req.method === 'POST' && pathname === '/api/auth/logout') {
+  router.post('/logout', async (req, res) => {
     const header = req.headers.authorization || '';
     if (header.startsWith('Bearer ')) {
       const token = header.slice('Bearer '.length).trim();
@@ -152,7 +176,19 @@ export async function handleAuthRoutes(req, res, pathname, db) {
       }
     }
     return sendJson(res, 200, { ok: true });
-  }
+  });
 
+  return router;
+}
+
+export async function handleAuthRoutes(req, res, pathname, db) {
+  // Retained for backward compatibility if called directly
+  if (!pathname.startsWith('/api/auth/')) return false;
+  if (pathname === '/api/auth/me') {
+    const userRecord = await requireAuth(req, res, db);
+    if (!userRecord) return true;
+    const resources = await db.getUserResources(userRecord.id);
+    return sendJson(res, 200, { user: sanitizeUser(userRecord), ...resources });
+  }
   return false;
 }

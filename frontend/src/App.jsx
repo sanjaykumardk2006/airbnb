@@ -1,11 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { getStoredToken, listingsApi } from './api/client';
-import {
-  ALL_LISTINGS,
-  EXPERIENCE_SECTIONS,
-  HOME_SECTIONS,
-  SERVICE_SECTIONS,
-} from './data/listings';
+import { DEFAULT_CATEGORIES, DEFAULT_SECTIONS } from './data/categories';
 import { LocaleProvider } from './context/LocaleContext';
 import { BookingProvider } from './context/BookingContext';
 import { AuthProvider } from './context/AuthContext';
@@ -14,25 +9,80 @@ import { useScrollCompact } from './hooks/useScrollCompact';
 import { Header } from './components/Header/Header';
 import { CategoryIconBar } from './components/Discovery/CategoryIconBar';
 import { HomePage } from './pages/HomePage';
-import { SearchResultsPage } from './pages/SearchResultsPage';
-import { WishlistsPage } from './pages/WishlistsPage';
-import { TripsPage } from './pages/TripsPage';
-import { CostManagerPage } from './pages/CostManagerPage';
-import { ListingDetailPage } from './pages/ListingDetailPage';
-import { CheckoutModal } from './components/ListingDetail/CheckoutModal';
-import { FiltersModal } from './components/Modals/FiltersModal';
-import { AuthModal } from './components/Modals/AuthModal';
-import { LanguageCurrencyModal } from './components/Modals/LanguageCurrencyModal';
-import { BecomeHostModal } from './components/Modals/BecomeHostModal';
-import { WishlistCreateModal } from './components/Modals/WishlistCreateModal';
-import { MessagesModal } from './components/Modals/MessagesModal';
-import { NotificationsModal } from './components/Modals/NotificationsModal';
-import { AccountSettingsModal } from './components/Modals/AccountSettingsModal';
-import { HelpCentreModal } from './components/Modals/HelpCentreModal';
 import { Footer } from './components/Footer/Footer';
 import { MobileBottomNav } from './components/Footer/MobileBottomNav';
 import './components/Discovery/Discovery.css';
 import './components/Modals/Modals.css';
+
+const SearchResultsPage = lazy(() =>
+  import('./pages/SearchResultsPage').then((m) => ({ default: m.SearchResultsPage }))
+);
+const WishlistsPage = lazy(() =>
+  import('./pages/WishlistsPage').then((m) => ({ default: m.WishlistsPage }))
+);
+const TripsPage = lazy(() =>
+  import('./pages/TripsPage').then((m) => ({ default: m.TripsPage }))
+);
+const CostManagerPage = lazy(() =>
+  import('./pages/CostManagerPage').then((m) => ({ default: m.CostManagerPage }))
+);
+const ListingDetailPage = lazy(() =>
+  import('./pages/ListingDetailPage').then((m) => ({ default: m.ListingDetailPage }))
+);
+const CheckoutModal = lazy(() =>
+  import('./components/ListingDetail/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+);
+const FiltersModal = lazy(() =>
+  import('./components/Modals/FiltersModal').then((m) => ({ default: m.FiltersModal }))
+);
+const AuthModal = lazy(() =>
+  import('./components/Modals/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const LanguageCurrencyModal = lazy(() =>
+  import('./components/Modals/LanguageCurrencyModal').then((m) => ({
+    default: m.LanguageCurrencyModal,
+  }))
+);
+const BecomeHostModal = lazy(() =>
+  import('./components/Modals/BecomeHostModal').then((m) => ({ default: m.BecomeHostModal }))
+);
+const WishlistCreateModal = lazy(() =>
+  import('./components/Modals/WishlistCreateModal').then((m) => ({
+    default: m.WishlistCreateModal,
+  }))
+);
+const MessagesModal = lazy(() =>
+  import('./components/Modals/MessagesModal').then((m) => ({ default: m.MessagesModal }))
+);
+const NotificationsModal = lazy(() =>
+  import('./components/Modals/NotificationsModal').then((m) => ({
+    default: m.NotificationsModal,
+  }))
+);
+const AccountSettingsModal = lazy(() =>
+  import('./components/Modals/AccountSettingsModal').then((m) => ({
+    default: m.AccountSettingsModal,
+  }))
+);
+const HelpCentreModal = lazy(() =>
+  import('./components/Modals/HelpCentreModal').then((m) => ({ default: m.HelpCentreModal }))
+);
+
+function RouteSkeletonFallback() {
+  return (
+    <div className="ab-container ab-page-shell" style={{ padding: '32px 0 64px' }}>
+      <div className="ab-skeleton-grid" aria-busy="true" aria-label="Loading view">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div key={idx} className="ab-skeleton-card">
+            <div className="ab-skeleton-media" />
+            <div className="ab-skeleton-line" />
+            <div className="ab-skeleton-line is-short" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const DEFAULT_FILTERS = {
   propertyType: 'Any type',
@@ -129,6 +179,8 @@ function AirbnbShell() {
     closeAuth,
     handleAuthSuccess,
     updateUserProfile,
+    updateUserRole,
+    syncUser,
     changePassword,
     logout,
   } = useAuth();
@@ -136,7 +188,9 @@ function AirbnbShell() {
   const isScrolled = useScrollCompact(120, 24);
 
   const initialRoute = useMemo(() => parseRouteFromLocation(), []);
-  const [catalog, setCatalog] = useState(ALL_LISTINGS);
+  const [catalog, setCatalog] = useState([]);
+  const [sectionsByPillar, setSectionsByPillar] = useState(DEFAULT_SECTIONS);
+  const [categoriesByPillar, setCategoriesByPillar] = useState(DEFAULT_CATEGORIES);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
   const [activePillar, setActivePillar] = useState(initialRoute.pillar); // 'homes' | 'experiences' | 'services'
@@ -153,14 +207,8 @@ function AirbnbShell() {
   const [activeCategory, setActiveCategory] = useState('all');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
-  const [selectedListing, setSelectedListing] = useState(() =>
-    initialRoute.listingId
-      ? ALL_LISTINGS.find((x) => x.id === initialRoute.listingId) || null
-      : null
-  );
-  const [deepLinkLoading, setDeepLinkLoading] = useState(() =>
-    Boolean(initialRoute.listingId && !ALL_LISTINGS.some((x) => x.id === initialRoute.listingId))
-  );
+  const [selectedListing, setSelectedListing] = useState(null);
+  const [deepLinkLoading, setDeepLinkLoading] = useState(() => Boolean(initialRoute.listingId));
   const [deepLinkError, setDeepLinkError] = useState('');
   const [bookingDraft, setBookingDraft] = useState(null);
   const [wishlistTarget, setWishlistTarget] = useState(null);
@@ -174,8 +222,14 @@ function AirbnbShell() {
     setCatalogError('');
     try {
       const res = await listingsApi.getAll();
-      if (Array.isArray(res.listings) && res.listings.length > 0) {
+      if (Array.isArray(res.listings)) {
         setCatalog(res.listings);
+      }
+      if (res.sections) {
+        setSectionsByPillar(res.sections);
+      }
+      if (res.categories) {
+        setCategoriesByPillar(res.categories);
       }
     } catch (err) {
       setCatalogError(err.message || 'Unable to sync latest listings from the backend server.');
@@ -205,9 +259,7 @@ function AirbnbShell() {
       })
       .catch((err) => {
         if (!active) return;
-        if (!ALL_LISTINGS.some((x) => x.id === initialRoute.listingId)) {
-          setDeepLinkError(err.message || 'This listing could not be found.');
-        }
+        setDeepLinkError(err.message || 'This listing could not be found.');
       })
       .finally(() => {
         if (active) setDeepLinkLoading(false);
@@ -276,10 +328,8 @@ function AirbnbShell() {
   }, [catalog, activePillar]);
 
   const activeSections = useMemo(() => {
-    if (activePillar === 'experiences') return EXPERIENCE_SECTIONS;
-    if (activePillar === 'services') return SERVICE_SECTIONS;
-    return HOME_SECTIONS;
-  }, [activePillar]);
+    return sectionsByPillar[activePillar] || DEFAULT_SECTIONS[activePillar] || DEFAULT_SECTIONS.homes;
+  }, [sectionsByPillar, activePillar]);
 
   const filterItems = useCallback(
     (pool, filterDraft = filters) => {
@@ -523,6 +573,7 @@ function AirbnbShell() {
       {(activePage === 'discovery' || activePage === 'results') && (
         <CategoryIconBar
           activePillar={activePillar}
+          categoriesByPillar={categoriesByPillar}
           activeCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
           activeFilterCount={activeFilterCount}
@@ -564,95 +615,106 @@ function AirbnbShell() {
             </div>
           </div>
         ) : activePage === 'wishlists' ? (
-          <WishlistsPage
-            allListings={catalog}
-            savedIds={savedIds}
-            collections={collections}
-            currency={currency}
-            onToggleSave={handleToggleSave}
-            onSelectListing={setSelectedListing}
-            onCreateCollection={(name) => {
-              if (!ensureAuthenticated('Please log in to create a wishlist')) return null;
-              const col = createCollection(name);
-              showToast(`Created wishlist “${col.name}”`);
-              return col;
-            }}
-            onOpenWishlistPicker={handleOpenWishlistPicker}
-            onBackExplore={resetToHome}
-          />
+          <Suspense fallback={<RouteSkeletonFallback />}>
+            <WishlistsPage
+              allListings={catalog}
+              savedIds={savedIds}
+              collections={collections}
+              currency={currency}
+              onToggleSave={handleToggleSave}
+              onSelectListing={setSelectedListing}
+              onCreateCollection={(name) => {
+                if (!ensureAuthenticated('Please log in to create a wishlist')) return null;
+                const col = createCollection(name);
+                showToast(`Created wishlist “${col.name}”`);
+                return col;
+              }}
+              onOpenWishlistPicker={handleOpenWishlistPicker}
+              onBackExplore={resetToHome}
+            />
+          </Suspense>
         ) : activePage === 'trips' ? (
-          <TripsPage
-            trips={trips}
-            currency={currency}
-            onSelectListing={setSelectedListing}
-            onMessageHost={handleMessageHost}
-            onCancelTrip={(tripId) => {
-              if (!ensureAuthenticated('Please log in to manage your trips')) return;
-              cancelTrip(tripId);
-              showToast('Reservation cancelled — refund initiated');
-            }}
-            onSettleBalance={(tripId, details) => {
-              if (!ensureAuthenticated('Please log in to complete payment')) {
-                return Promise.reject(new Error('Login required'));
-              }
-              return settleTripBalance(tripId, details);
-            }}
-            onBackExplore={resetToHome}
-            onShowToast={showToast}
-          />
+          <Suspense fallback={<RouteSkeletonFallback />}>
+            <TripsPage
+              trips={trips}
+              currency={currency}
+              onSelectListing={setSelectedListing}
+              onMessageHost={handleMessageHost}
+              onCancelTrip={(tripId) => {
+                if (!ensureAuthenticated('Please log in to manage your trips')) return;
+                cancelTrip(tripId);
+                showToast('Reservation cancelled — refund initiated');
+              }}
+              onSettleBalance={(tripId, details) => {
+                if (!ensureAuthenticated('Please log in to complete payment')) {
+                  return Promise.reject(new Error('Login required'));
+                }
+                return settleTripBalance(tripId, details);
+              }}
+              onBackExplore={resetToHome}
+              onShowToast={showToast}
+            />
+          </Suspense>
         ) : activePage === 'cost' ? (
-          <CostManagerPage
-            trips={trips}
-            payments={payments}
-            budget={budget}
-            currency={currency}
-            onUpdateBudget={(nextBudget) => {
-              if (!ensureAuthenticated('Please log in to save budget settings')) {
-                return Promise.reject(new Error('Login required'));
-              }
-              return updateBudget(nextBudget);
-            }}
-            onSettleBalance={(tripId, details) => {
-              if (!ensureAuthenticated('Please log in to complete payment')) {
-                return Promise.reject(new Error('Login required'));
-              }
-              return settleTripBalance(tripId, details);
-            }}
-            onBackExplore={resetToHome}
-            onOpenTrips={() => {
-              setActivePage('trips');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onShowToast={showToast}
-          />
+          <Suspense fallback={<RouteSkeletonFallback />}>
+            <CostManagerPage
+              trips={trips}
+              payments={payments}
+              budget={budget}
+              currency={currency}
+              onUpdateBudget={(nextBudget) => {
+                if (!ensureAuthenticated('Please log in to save budget settings')) {
+                  return Promise.reject(new Error('Login required'));
+                }
+                return updateBudget(nextBudget);
+              }}
+              onSettleBalance={(tripId, details) => {
+                if (!ensureAuthenticated('Please log in to complete payment')) {
+                  return Promise.reject(new Error('Login required'));
+                }
+                return settleTripBalance(tripId, details);
+              }}
+              onBackExplore={resetToHome}
+              onOpenTrips={() => {
+                setActivePage('trips');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onShowToast={showToast}
+            />
+          </Suspense>
         ) : isResultsRoute ? (
-          <SearchResultsPage
-            activePillar={activePillar}
-            items={filteredItems}
-            locationLabel={
-              searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')
-            }
-            activeCategory={activeCategory}
-            guests={searchGuestsTotal}
-            filters={filters}
-            currency={currency}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-            onSelectListing={setSelectedListing}
-            onClearDestination={() => {
-              setSearchState((prev) => ({ ...prev, where: '' }));
-              if (activeCategory === 'all' && activeFilterCount === 0) setActivePage('discovery');
-            }}
-            onClearCategory={() => {
-              setActiveCategory('all');
-              if (!searchState.where.trim() && activeFilterCount === 0) setActivePage('discovery');
-            }}
-            onPatchFilters={(patch) => {
-              setFilters((prev) => ({ ...prev, ...patch }));
-            }}
-            onClearAll={resetToHome}
-            showTotalWithTaxes={showTotalWithTaxes}
-          />
+          <Suspense fallback={<RouteSkeletonFallback />}>
+            <SearchResultsPage
+              activePillar={activePillar}
+              items={filteredItems}
+              loading={catalogLoading}
+              error={catalogError}
+              onRetry={loadCatalog}
+              locationLabel={
+                searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')
+              }
+              activeCategory={activeCategory}
+              guests={searchGuestsTotal}
+              filters={filters}
+              currency={currency}
+              savedIds={savedIds}
+              onToggleSave={handleToggleSave}
+              onSelectListing={setSelectedListing}
+              onClearDestination={() => {
+                setSearchState((prev) => ({ ...prev, where: '' }));
+                if (activeCategory === 'all' && activeFilterCount === 0) setActivePage('discovery');
+              }}
+              onClearCategory={() => {
+                setActiveCategory('all');
+                if (!searchState.where.trim() && activeFilterCount === 0) setActivePage('discovery');
+              }}
+              onPatchFilters={(patch) => {
+                setFilters((prev) => ({ ...prev, ...patch }));
+              }}
+              onClearAll={resetToHome}
+              showTotalWithTaxes={showTotalWithTaxes}
+            />
+          </Suspense>
         ) : (
           <HomePage
             activePillar={activePillar}
@@ -744,194 +806,200 @@ function AirbnbShell() {
         </div>
       )}
 
-      {selectedListing && (
-        <ListingDetailPage
-          listing={selectedListing}
-          currency={currency}
-          currentUser={currentUser}
-          onOpenAuth={(mode = 'login') => openAuth(mode)}
-          onListingUpdated={handleListingUpdated}
-          isSaved={savedIds.includes(selectedListing.id)}
-          onToggleSave={handleToggleSave}
-          onOpenWishlistPicker={handleOpenWishlistPicker}
-          onClose={() => setSelectedListing(null)}
-          onProceedToReserve={(draft) => {
-            if (!ensureAuthenticated('Please log in to complete your booking & payment', { type: 'reserve', draft })) {
-              return;
-            }
-            setSelectedListing(null);
-            setBookingDraft(draft);
-          }}
-          onMessageHost={handleMessageHost}
-          onShowToast={showToast}
-          initialCheckIn={searchState.checkIn}
-          initialCheckOut={searchState.checkOut}
-          initialGuests={searchGuestsTotal || 2}
-        />
-      )}
-
-      {bookingDraft && (
-        <CheckoutModal
-          bookingDraft={bookingDraft}
-          currency={currency}
-          defaultGstin={budget.defaultGstin}
-          currentUser={currentUser}
-          onOpenAuth={(mode = 'login') => openAuth(mode)}
-          onClose={() => setBookingDraft(null)}
-          onConfirmBooking={async (newTrip, intentPayload, onGatewayConfirm) => {
-            const res = await confirmTrip(newTrip, intentPayload, onGatewayConfirm);
-            showToast(`Booking & payment confirmed! Code ${newTrip.confirmationCode}`);
-            return res;
-          }}
-        />
-      )}
-
-      {activeModal === 'filters' && (
-        <FiltersModal
-          filters={filters}
-          currency={currency}
-          totalMatchesCount={filteredItems.length}
-          onPreviewCount={(draft) => filterItems(pillarPool, draft).length}
-          onApply={(nextFilters) => {
-            setFilters(nextFilters);
-            setActiveModal(null);
-            setActivePage('results');
-          }}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
-
-      {authModalMode && (
-        <AuthModal
-          initialMode={authModalMode}
-          onClose={() => {
-            setPendingAuthAction(null);
-            closeAuth();
-          }}
-          onAuthSuccess={(res) => {
-            handleAuthSuccess(res);
-            showToast(`Welcome, ${res.user.name}`);
-            if (pendingAuthAction) {
-              const action = pendingAuthAction;
-              setPendingAuthAction(null);
-              if (action.type === 'reserve' && action.draft) {
-                setSelectedListing(null);
-                setBookingDraft(action.draft);
-              } else if (action.type === 'save' && action.id) {
-                toggleSave(action.id, showToast);
-              } else if (action.type === 'wishlist' && action.item) {
-                setWishlistTarget(action.item);
-              } else if (action.type === 'page' && action.page) {
-                setActivePage(action.page);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              } else if (action.type === 'modal' && action.modal) {
-                setActiveModal(action.modal);
-              } else if (action.type === 'message' && action.listing) {
-                const threadId = `thread-${action.listing.id}`;
-                setSelectedListing(null);
-                setActiveThreadId(threadId);
-                setActiveModal('messages');
+      <Suspense fallback={null}>
+        {selectedListing && (
+          <ListingDetailPage
+            listing={selectedListing}
+            currency={currency}
+            currentUser={currentUser}
+            onOpenAuth={(mode = 'login') => openAuth(mode)}
+            onListingUpdated={handleListingUpdated}
+            isSaved={savedIds.includes(selectedListing.id)}
+            onToggleSave={handleToggleSave}
+            onOpenWishlistPicker={handleOpenWishlistPicker}
+            onClose={() => setSelectedListing(null)}
+            onProceedToReserve={(draft) => {
+              if (!ensureAuthenticated('Please log in to complete your booking & payment', { type: 'reserve', draft })) {
+                return;
               }
-            }
-          }}
-        />
-      )}
+              setSelectedListing(null);
+              setBookingDraft(draft);
+            }}
+            onMessageHost={handleMessageHost}
+            onShowToast={showToast}
+            initialCheckIn={searchState.checkIn}
+            initialCheckOut={searchState.checkOut}
+            initialGuests={searchGuestsTotal || 2}
+          />
+        )}
 
-      {activeModal === 'language' && (
-        <LanguageCurrencyModal
-          currency={currency}
-          language={language}
-          onSelectCurrency={(c) => {
-            setCurrency(c);
-            showToast(`Currency updated to ${c}`);
-          }}
-          onSelectLanguage={(l) => {
-            setLanguage(l);
-            showToast('Language preference updated');
-          }}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
+        {bookingDraft && (
+          <CheckoutModal
+            bookingDraft={bookingDraft}
+            currency={currency}
+            defaultGstin={budget.defaultGstin}
+            currentUser={currentUser}
+            onOpenAuth={(mode = 'login') => openAuth(mode)}
+            onClose={() => setBookingDraft(null)}
+            onConfirmBooking={async (newTrip, intentPayload, onGatewayConfirm) => {
+              const res = await confirmTrip(newTrip, intentPayload, onGatewayConfirm);
+              showToast(`Booking & payment confirmed! Code ${newTrip.confirmationCode}`);
+              return res;
+            }}
+          />
+        )}
 
-      {activeModal === 'host' && (
-        <BecomeHostModal
-          currency={currency}
-          currentUser={currentUser}
-          onOpenAuth={(mode = 'login') => openAuth(mode)}
-          onListingPublished={(newListing, nextNotifs) => {
-            setCatalog((prev) => [newListing, ...prev]);
-            if (Array.isArray(nextNotifs)) {
-              hydrateFromServer({ notifications: nextNotifs });
-            }
-          }}
-          onListingUpdated={handleListingUpdated}
-          onListingDeleted={(deletedId) => {
-            setCatalog((prev) => prev.filter((x) => x.id !== deletedId));
-            setSelectedListing((prev) => (prev && prev.id === deletedId ? null : prev));
-          }}
-          onClose={() => setActiveModal(null)}
-          onShowToast={showToast}
-        />
-      )}
+        {activeModal === 'filters' && (
+          <FiltersModal
+            filters={filters}
+            currency={currency}
+            totalMatchesCount={filteredItems.length}
+            onPreviewCount={(draft) => filterItems(pillarPool, draft).length}
+            onApply={(nextFilters) => {
+              setFilters(nextFilters);
+              setActiveModal(null);
+              setActivePage('results');
+            }}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
 
-      {wishlistTarget && (
-        <WishlistCreateModal
-          listing={wishlistTarget}
-          collections={collections}
-          onSaveToCollection={(colId, listingId) => {
-            saveToCollection(colId, listingId);
-            showToast('Saved to wishlist');
-          }}
-          onCreateCollection={(name, listingId) => {
-            const col = createCollection(name, listingId);
-            showToast(`Saved to “${col.name}”`);
-          }}
-          onClose={() => setWishlistTarget(null)}
-        />
-      )}
+        {authModalMode && (
+          <AuthModal
+            initialMode={authModalMode}
+            onClose={() => {
+              setPendingAuthAction(null);
+              closeAuth();
+            }}
+            onAuthSuccess={(res) => {
+              handleAuthSuccess(res);
+              showToast(`Welcome, ${res.user.name}`);
+              if (pendingAuthAction) {
+                const action = pendingAuthAction;
+                setPendingAuthAction(null);
+                if (action.type === 'reserve' && action.draft) {
+                  setSelectedListing(null);
+                  setBookingDraft(action.draft);
+                } else if (action.type === 'save' && action.id) {
+                  toggleSave(action.id, showToast);
+                } else if (action.type === 'wishlist' && action.item) {
+                  setWishlistTarget(action.item);
+                } else if (action.type === 'page' && action.page) {
+                  setActivePage(action.page);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else if (action.type === 'modal' && action.modal) {
+                  setActiveModal(action.modal);
+                } else if (action.type === 'message' && action.listing) {
+                  const threadId = `thread-${action.listing.id}`;
+                  setSelectedListing(null);
+                  setActiveThreadId(threadId);
+                  setActiveModal('messages');
+                }
+              }
+            }}
+          />
+        )}
 
-      {activeModal === 'messages' && (
-        <MessagesModal
-          threads={messagesByHost}
-          activeThreadId={activeThreadId}
-          onSelectThread={setActiveThreadId}
-          onSendMessage={sendMessageToHost}
-          onRefreshMessages={refreshMessages}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
+        {activeModal === 'language' && (
+          <LanguageCurrencyModal
+            currency={currency}
+            language={language}
+            onSelectCurrency={(c) => {
+              setCurrency(c);
+              showToast(`Currency updated to ${c}`);
+            }}
+            onSelectLanguage={(l) => {
+              setLanguage(l);
+              showToast('Language preference updated');
+            }}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
 
-      {activeModal === 'notifications' && (
-        <NotificationsModal
-          notifications={notifications}
-          onMarkRead={markNotificationRead}
-          onMarkAllRead={markAllNotificationsRead}
-          onDelete={deleteNotification}
-          onNavigate={handleNotificationNavigate}
-          onRefreshUpdates={refreshUpdates}
-          onSyncUpdates={async () => {
-            const res = await syncPriceUpdates();
-            showToast(
-              res?.added ? 'New live rate alert received!' : 'Your alerts are already up to date'
-            );
-          }}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
+        {activeModal === 'host' && (
+          <BecomeHostModal
+            currency={currency}
+            currentUser={currentUser}
+            onOpenAuth={(mode = 'login') => openAuth(mode)}
+            onUpdateRole={updateUserRole}
+            onListingPublished={(newListing, nextNotifs, updatedUser) => {
+              setCatalog((prev) => [newListing, ...prev]);
+              if (Array.isArray(nextNotifs)) {
+                hydrateFromServer({ notifications: nextNotifs });
+              }
+              if (updatedUser) {
+                syncUser(updatedUser);
+              }
+            }}
+            onListingUpdated={handleListingUpdated}
+            onListingDeleted={(deletedId) => {
+              setCatalog((prev) => prev.filter((x) => x.id !== deletedId));
+              setSelectedListing((prev) => (prev && prev.id === deletedId ? null : prev));
+            }}
+            onClose={() => setActiveModal(null)}
+            onShowToast={showToast}
+          />
+        )}
 
-      {activeModal === 'account' && currentUser && (
-        <AccountSettingsModal
-          currentUser={currentUser}
-          onUpdateProfile={updateUserProfile}
-          onChangePassword={changePassword}
-          onClose={() => setActiveModal(null)}
-          onShowToast={showToast}
-        />
-      )}
+        {wishlistTarget && (
+          <WishlistCreateModal
+            listing={wishlistTarget}
+            collections={collections}
+            onSaveToCollection={(colId, listingId) => {
+              saveToCollection(colId, listingId);
+              showToast('Saved to wishlist');
+            }}
+            onCreateCollection={(name, listingId) => {
+              const col = createCollection(name, listingId);
+              showToast(`Saved to “${col.name}”`);
+            }}
+            onClose={() => setWishlistTarget(null)}
+          />
+        )}
 
-      {activeModal === 'help' && (
-        <HelpCentreModal onClose={() => setActiveModal(null)} onShowToast={showToast} />
-      )}
+        {activeModal === 'messages' && (
+          <MessagesModal
+            threads={messagesByHost}
+            activeThreadId={activeThreadId}
+            onSelectThread={setActiveThreadId}
+            onSendMessage={sendMessageToHost}
+            onRefreshMessages={refreshMessages}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
+
+        {activeModal === 'notifications' && (
+          <NotificationsModal
+            notifications={notifications}
+            onMarkRead={markNotificationRead}
+            onMarkAllRead={markAllNotificationsRead}
+            onDelete={deleteNotification}
+            onNavigate={handleNotificationNavigate}
+            onRefreshUpdates={refreshUpdates}
+            onSyncUpdates={async () => {
+              const res = await syncPriceUpdates();
+              showToast(
+                res?.added ? 'New live rate alert received!' : 'Your alerts are already up to date'
+              );
+            }}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
+
+        {activeModal === 'account' && currentUser && (
+          <AccountSettingsModal
+            currentUser={currentUser}
+            onUpdateProfile={updateUserProfile}
+            onChangePassword={changePassword}
+            onClose={() => setActiveModal(null)}
+            onShowToast={showToast}
+          />
+        )}
+
+        {activeModal === 'help' && (
+          <HelpCentreModal onClose={() => setActiveModal(null)} onShowToast={showToast} />
+        )}
+      </Suspense>
 
       {toast && (
         <div className="ab-toast" role="status" aria-live="polite">

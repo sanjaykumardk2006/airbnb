@@ -1,10 +1,10 @@
 import { sendError } from '../utils/http.js';
 
 /**
- * Central API error middleware ensuring every failure returns the same JSON shape.
+ * Central Express error middleware ensuring every failure returns the same JSON shape.
  */
-export function errorHandler(err, _req, res) {
-  if (res.writableEnded) return true;
+export function errorHandler(err, _req, res, _next) {
+  if (res.headersSent || res.writableEnded) return;
 
   let statusCode = Number(err?.statusCode) || 500;
   let message = err?.message || 'Internal server error';
@@ -12,10 +12,13 @@ export function errorHandler(err, _req, res) {
   if (err instanceof URIError) {
     statusCode = 400;
     message = 'Malformed URL parameter.';
-  } else if (err instanceof SyntaxError && statusCode === 500) {
+  } else if (err instanceof SyntaxError && (err.type === 'entity.parse.failed' || statusCode === 500)) {
     statusCode = 400;
-    message = 'Invalid JSON payload.';
+    message = 'Invalid JSON body';
+  } else if (err?.type === 'entity.too.large') {
+    statusCode = 413;
+    message = 'Payload too large';
   }
 
-  return sendError(res, statusCode, message, err?.details || null);
+  sendError(res, statusCode, message, err?.details || null);
 }

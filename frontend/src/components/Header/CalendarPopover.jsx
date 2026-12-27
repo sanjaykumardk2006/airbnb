@@ -32,12 +32,20 @@ export function CalendarPopover({
   onChangeFlex,
 }) {
   const [tab, setTab] = useState('dates'); // 'dates' | 'months' | 'flexible'
-  const [baseMonth, setBaseMonth] = useState(new Date(2026, 11, 1)); // Dec 2026
+  const [today] = useState(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  });
+  const [baseMonth, setBaseMonth] = useState(
+    () => new Date(today.getFullYear(), today.getMonth(), 1)
+  );
   const [hoverDate, setHoverDate] = useState(null);
-  const [selectedMonths, setSelectedMonths] = useState(['January 2027']);
+  const [selectedMonths, setSelectedMonths] = useState(() => {
+    const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    return [nextMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })];
+  });
   const [flexStayLength, setFlexStayLength] = useState('Weekend');
-
-  const today = new Date(2026, 11, 5);
   today.setHours(0, 0, 0, 0);
 
   const monthsToShow = [baseMonth, addMonths(baseMonth, 1)];
@@ -108,7 +116,10 @@ export function CalendarPopover({
     );
   }
 
-  const upcomingMonths = ['December 2026', 'January 2027', 'February 2027', 'March 2027', 'April 2027', 'May 2027'];
+  const upcomingMonths = Array.from({ length: 6 }, (_, i) => {
+    const dt = addMonths(today, i);
+    return dt.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  });
 
   return (
     <div className="ab-popover ab-cal-popover" role="region" aria-label="Select dates">

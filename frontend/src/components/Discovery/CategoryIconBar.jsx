@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  EXPERIENCE_CATEGORIES,
-  HOME_CATEGORIES,
-  SERVICE_CATEGORIES,
-} from '../../data/listings';
+import { DEFAULT_CATEGORIES } from '../../data/categories';
 import { ChevronLeftIcon, ChevronRightIcon, SlidersIcon } from '../icons/AirbnbIcons';
 import { CategoryIcon } from '../icons/CategoryIcons';
 
 export function CategoryIconBar({
   activePillar,
+  categoriesByPillar,
   activeCategory,
   onSelectCategory,
   activeFilterCount,
@@ -20,12 +17,8 @@ export function CategoryIconBar({
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(true);
 
-  const categories =
-    activePillar === 'experiences'
-      ? EXPERIENCE_CATEGORIES
-      : activePillar === 'services'
-      ? SERVICE_CATEGORIES
-      : HOME_CATEGORIES;
+  const source = categoriesByPillar?.[activePillar] || DEFAULT_CATEGORIES[activePillar];
+  const categories = source || DEFAULT_CATEGORIES.homes;
 
   function syncArrows() {
     const el = trackRef.current;

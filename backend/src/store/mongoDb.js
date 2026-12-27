@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { MongoClient } from 'mongodb';
+import mongoose from 'mongoose';
+import { createModels } from '../models/index.js';
 import {
   buildInitialNotifications,
   DEFAULT_BUDGET,
@@ -9,7 +10,7 @@ import {
   sanitizeUser,
 } from './helpers.js';
 
-const NO_ID = { projection: { _id: 0 } };
+const NO_ID = { _id: 0 };
 
 export class MongoDatabase {
   constructor(uri, { dbName = 'airbnb_india' } = {}) {
@@ -19,47 +20,38 @@ export class MongoDatabase {
     this.uri = uri;
     this.dbName = dbName;
     this.storageMode = 'mongodb';
-    this.client = new MongoClient(this.uri, {
-      serverSelectionTimeoutMS: 10000,
-      maxPoolSize: 20,
-    });
-    this.db = null;
+    this.conn = null;
+    this.models = null;
     this.initPromise = null;
   }
 
-  col(name) {
-    return this.db.collection(name);
-  }
-
   async ensureInitialized() {
-    if (this.db) return this.db;
+    if (this.models) return this.models;
     if (!this.initPromise) {
       this.initPromise = (async () => {
-        await this.client.connect();
-        const db = this.client.db(this.dbName);
-        this.db = db;
-
+        const conn = mongoose.createConnection(this.uri, {
+          dbName: this.dbName,
+          maxPoolSize: 20,
+          serverSelectionTimeoutMS: 10000,
+          autoIndex: true,
+        });
+        await conn.asPromise();
+        this.conn = conn;
+        this.models = createModels(conn);
         await Promise.all([
-          db.collection('users').createIndex({ id: 1 }, { unique: true }),
-          db.collection('users').createIndex({ email: 1 }, { sparse: true }),
-          db.collection('users').createIndex({ phone: 1 }, { sparse: true }),
-          db.collection('user_states').createIndex({ userId: 1 }, { unique: true }),
-          db.collection('trips').createIndex({ id: 1 }, { unique: true }),
-          db.collection('trips').createIndex({ userId: 1, createdAt: -1 }),
-          db.collection('payments').createIndex({ id: 1 }, { unique: true }),
-          db.collection('payments').createIndex({ userId: 1, createdAt: -1 }),
-          db.collection('payment_intents').createIndex({ id: 1 }, { unique: true }),
-          db.collection('payment_intents').createIndex({ idempotencyKey: 1 }, { sparse: true }),
-          db.collection('payment_intents').createIndex({ providerIntentId: 1 }, { sparse: true }),
-          db.collection('webhook_events').createIndex({ id: 1 }, { unique: true }),
-          db.collection('custom_listings').createIndex({ id: 1 }, { unique: true }),
-          db.collection('custom_reviews').createIndex({ listingId: 1 }),
-          db.collection('reports').createIndex({ id: 1 }, { unique: true }),
-          db.collection('support_tickets').createIndex({ id: 1 }, { unique: true }),
-          db.collection('revoked_tokens').createIndex({ jti: 1 }, { unique: true }),
+          this.models.User.init(),
+          this.models.UserState.init(),
+          this.models.Trip.init(),
+          this.models.Payment.init(),
+          this.models.PaymentIntent.init(),
+          this.models.CustomListing.init(),
+          this.models.CustomReview.init(),
+          this.models.Report.init(),
+          this.models.SupportTicket.init(),
+          this.models.RevokedToken.init(),
+          this.models.WebhookEvent.init(),
         ]);
-
-        return db;
+        return this.models;
       })().catch((err) => {
         this.initPromise = null;
         throw err;
@@ -69,8 +61,8 @@ export class MongoDatabase {
   }
 
   async ensureUserState(userId, firstName = 'Guest') {
-    await this.ensureInitialized();
-    const res = await this.col('user_states').findOne({ userId }, NO_ID);
+    const m = await this.ensureInitialized();
+    const res = await m.UserState.findOne({ userId }, NO_ID).lean();
     if (res) return res;
     const initial = {
       userId,
@@ -81,39 +73,38 @@ export class MongoDatabase {
       preferences: { ...DEFAULT_PREFERENCES },
       messages: {},
     };
-    await this.col('user_states').updateOne(
-      { userId },
-      { $setOnInsert: initial },
-      { upsert: true }
-    );
+    await m.UserState.updateOne({ userId }, { $setOnInsert: initial }, { upsert: true });
     return initial;
   }
 
   async ping() {
-    const db = await this.ensureInitialized();
-    await db.command({ ping: 1 });
+    await this.ensureInitialized();
+    await this.conn.db.admin().command({ ping: 1 });
     return true;
   }
 
   async close() {
-    await this.client.close();
-    this.db = null;
+    if (this.conn) {
+      await this.conn.close();
+    }
+    this.conn = null;
+    this.models = null;
     this.initPromise = null;
   }
 
   async isTokenRevoked(jti) {
     if (!jti) return false;
-    await this.ensureInitialized();
-    const hit = await this.col('revoked_tokens').findOne({ jti }, NO_ID);
+    const m = await this.ensureInitialized();
+    const hit = await m.RevokedToken.findOne({ jti }, NO_ID).lean();
     return Boolean(hit);
   }
 
   async revokeToken(jti, exp) {
     if (!jti) return;
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const now = Math.floor(Date.now() / 1000);
-    await this.col('revoked_tokens').deleteMany({ exp: { $lt: now } });
-    await this.col('revoked_tokens').updateOne(
+    await m.RevokedToken.deleteMany({ exp: { $lt: now } });
+    await m.RevokedToken.updateOne(
       { jti },
       { $set: { jti, exp: exp || now + 604800 } },
       { upsert: true }
@@ -121,31 +112,31 @@ export class MongoDatabase {
   }
 
   async findUserByIdentifier(identifier) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const raw = String(identifier || '').trim();
     if (!raw) return null;
     if (raw.includes('@')) {
-      return this.col('users').findOne({ email: normalizeEmail(raw) }, NO_ID);
+      return m.User.findOne({ email: normalizeEmail(raw) }, NO_ID).lean();
     }
-    return this.col('users').findOne({ phone: normalizePhone(raw) }, NO_ID);
+    return m.User.findOne({ phone: normalizePhone(raw) }, NO_ID).lean();
   }
 
   async findUserById(userId) {
-    await this.ensureInitialized();
-    return this.col('users').findOne({ id: userId }, NO_ID);
+    const m = await this.ensureInitialized();
+    return m.User.findOne({ id: userId }, NO_ID).lean();
   }
 
-  async createUser({ name, email, phone, passwordHash }) {
-    await this.ensureInitialized();
+  async createUser({ name, email, phone, role = 'guest', passwordHash }) {
+    const m = await this.ensureInitialized();
     const normEmail = normalizeEmail(email);
     const normPhone = normalizePhone(phone);
 
-    if (normEmail && (await this.col('users').findOne({ email: normEmail }, NO_ID))) {
+    if (normEmail && (await m.User.findOne({ email: normEmail }, NO_ID).lean())) {
       const err = new Error('An account with this email already exists.');
       err.statusCode = 409;
       throw err;
     }
-    if (normPhone && (await this.col('users').findOne({ phone: normPhone }, NO_ID))) {
+    if (normPhone && (await m.User.findOne({ phone: normPhone }, NO_ID).lean())) {
       const err = new Error('An account with this phone number already exists.');
       err.statusCode = 409;
       throw err;
@@ -157,12 +148,13 @@ export class MongoDatabase {
       email: normEmail || null,
       phone: normPhone || null,
       contact: normEmail || normPhone,
+      role: role === 'host' ? 'host' : 'guest',
       passwordHash,
       createdAt: new Date().toISOString(),
     };
 
-    await this.col('users').insertOne({ ...user });
-    await this.col('user_states').insertOne({
+    await m.User.create(user);
+    await m.UserState.create({
       userId: user.id,
       wishlist: [],
       collections: [],
@@ -175,8 +167,26 @@ export class MongoDatabase {
     return sanitizeUser(user);
   }
 
+  async setUserRole(userId, role) {
+    if (role !== 'guest' && role !== 'host') {
+      const err = new Error('Role must be either "guest" or "host".');
+      err.statusCode = 400;
+      throw err;
+    }
+    const m = await this.ensureInitialized();
+    const user = await this.findUserById(userId);
+    if (!user) {
+      const err = new Error('Account not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+    const updatedAt = new Date().toISOString();
+    await m.User.updateOne({ id: userId }, { $set: { role, updatedAt } });
+    return sanitizeUser({ ...user, role, updatedAt });
+  }
+
   async updateUserProfile(userId, { name, email, phone, avatar, bio, location }) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const user = await this.findUserById(userId);
     if (!user) {
       const err = new Error('Account not found.');
@@ -187,12 +197,12 @@ export class MongoDatabase {
     const nextEmail = email !== undefined ? normalizeEmail(email) || null : user.email;
     const nextPhone = phone !== undefined ? normalizePhone(phone) || null : user.phone;
 
-    if (nextEmail && (await this.col('users').findOne({ id: { $ne: userId }, email: nextEmail }, NO_ID))) {
+    if (nextEmail && (await m.User.findOne({ id: { $ne: userId }, email: nextEmail }, NO_ID).lean())) {
       const err = new Error('Email is already registered to another account.');
       err.statusCode = 409;
       throw err;
     }
-    if (nextPhone && (await this.col('users').findOne({ id: { $ne: userId }, phone: nextPhone }, NO_ID))) {
+    if (nextPhone && (await m.User.findOne({ id: { $ne: userId }, phone: nextPhone }, NO_ID).lean())) {
       const err = new Error('Phone number is already registered to another account.');
       err.statusCode = 409;
       throw err;
@@ -210,19 +220,19 @@ export class MongoDatabase {
       updatedAt: new Date().toISOString(),
     };
 
-    await this.col('users').replaceOne({ id: userId }, updated);
+    await m.User.replaceOne({ id: userId }, updated);
     return sanitizeUser(updated);
   }
 
   async updateUserPassword(userId, newHash) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const user = await this.findUserById(userId);
     if (!user) {
       const err = new Error('Account not found.');
       err.statusCode = 404;
       throw err;
     }
-    await this.col('users').updateOne(
+    await m.User.updateOne(
       { id: userId },
       { $set: { passwordHash: newHash, updatedAt: new Date().toISOString() } }
     );
@@ -236,19 +246,20 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
     };
     await this.ensureUserState(userId);
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
-    const st = await this.col('user_states').findOne({ userId }, NO_ID);
+    const st = await m.UserState.findOne({ userId }, NO_ID).lean();
     return { notifications: st?.notifications || [] };
   }
 
   async getUserResources(userId) {
+    const m = await this.ensureInitialized();
     const [state, trips, payments] = await Promise.all([
       this.ensureUserState(userId),
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
     ]);
     return {
       wishlist: state.wishlist || [],
@@ -263,20 +274,23 @@ export class MongoDatabase {
   }
 
   async setWishlist(userId, listingIds) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
     const unique = Array.from(new Set(listingIds.filter((x) => typeof x === 'string')));
-    await this.col('user_states').updateOne({ userId }, { $set: { wishlist: unique } });
+    await m.UserState.updateOne({ userId }, { $set: { wishlist: unique } });
     return unique;
   }
 
   async setCollections(userId, collections) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
     const list = Array.isArray(collections) ? collections : [];
-    await this.col('user_states').updateOne({ userId }, { $set: { collections: list } });
+    await m.UserState.updateOne({ userId }, { $set: { collections: list } });
     return list;
   }
 
   async addTrip(userId, trip) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
     const created = {
       ...trip,
@@ -284,12 +298,12 @@ export class MongoDatabase {
       userId,
       createdAt: new Date().toISOString(),
     };
-    await this.col('trips').insertOne({ ...created });
+    await m.Trip.create(created);
 
     const ntf = {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
       type: 'booking',
-      title: `Booking confirmed · ${created.confirmationCode}`,
+      title: `Reservation confirmed · ${created.confirmationCode}`,
       body: `${created.listing.title} in ${created.listing.city} (${created.nights} night${
         created.nights > 1 ? 's' : ''
       }) is confirmed.`,
@@ -297,21 +311,26 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
       targetPage: 'trips',
     };
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
 
     const [trips, st] = await Promise.all([
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('user_states').findOne({ userId }, NO_ID),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.UserState.findOne({ userId }, NO_ID).lean(),
     ]);
-    return { trips, notifications: st?.notifications || [] };
+    return {
+      trip: created,
+      trips,
+      notifications: st?.notifications || [],
+    };
   }
 
   async cancelTrip(userId, tripId) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
-    const target = await this.col('trips').findOne({ id: tripId, userId }, NO_ID);
+    const target = await m.Trip.findOne({ id: tripId, userId }, NO_ID).lean();
     if (!target) {
       const err = new Error('Reservation not found.');
       err.statusCode = 404;
@@ -319,10 +338,7 @@ export class MongoDatabase {
     }
 
     const cancelledAt = new Date().toISOString();
-    await this.col('trips').updateOne(
-      { id: tripId, userId },
-      { $set: { status: 'cancelled', cancelledAt } }
-    );
+    await m.Trip.updateOne({ id: tripId, userId }, { $set: { status: 'cancelled', cancelledAt } });
 
     const ntf = {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
@@ -333,14 +349,14 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
       targetPage: 'trips',
     };
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
 
     const refundAmount = Number(target.paidNowInr ?? target.totalInr ?? 0);
     if (refundAmount > 0) {
-      await this.col('payments').insertOne({
+      await m.Payment.create({
         id: `txn_${crypto.randomUUID().slice(0, 10)}`,
         userId,
         tripId: target.id,
@@ -357,37 +373,39 @@ export class MongoDatabase {
     }
 
     const [trips, st, payments] = await Promise.all([
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('user_states').findOne({ userId }, NO_ID),
-      this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.UserState.findOne({ userId }, NO_ID).lean(),
+      m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
     ]);
     return { trips, notifications: st?.notifications || [], payments };
   }
 
   async markNotificationRead(userId, notifId) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
-    const next = (st.notifications || []).map((n) =>
-      n.id === notifId ? { ...n, read: true } : n
-    );
-    await this.col('user_states').updateOne({ userId }, { $set: { notifications: next } });
+    const next = (st.notifications || []).map((n) => (n.id === notifId ? { ...n, read: true } : n));
+    await m.UserState.updateOne({ userId }, { $set: { notifications: next } });
     return next;
   }
 
   async markAllNotificationsRead(userId) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const next = (st.notifications || []).map((n) => ({ ...n, read: true }));
-    await this.col('user_states').updateOne({ userId }, { $set: { notifications: next } });
+    await m.UserState.updateOne({ userId }, { $set: { notifications: next } });
     return next;
   }
 
   async deleteNotification(userId, notifId) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const next = (st.notifications || []).filter((n) => n.id !== notifId);
-    await this.col('user_states').updateOne({ userId }, { $set: { notifications: next } });
+    await m.UserState.updateOne({ userId }, { $set: { notifications: next } });
     return next;
   }
 
   async setBudget(userId, patch) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const current = st.budget || { ...DEFAULT_BUDGET };
     const limitInr = Number(patch.limitInr);
@@ -403,11 +421,12 @@ export class MongoDatabase {
           ? Math.round(alertThresholdPct)
           : current.alertThresholdPct,
     };
-    await this.col('user_states').updateOne({ userId }, { $set: { budget: next } });
+    await m.UserState.updateOne({ userId }, { $set: { budget: next } });
     return next;
   }
 
   async addMessage(userId, listing, text) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const messages = { ...(st.messages || {}) };
     const threadId = `thread-${listing.id}`;
@@ -458,7 +477,7 @@ export class MongoDatabase {
       targetThreadId: threadId,
     };
     const nextNotifications = [ntf, ...(st.notifications || [])];
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $set: { messages, notifications: nextNotifications } }
     );
@@ -466,11 +485,12 @@ export class MongoDatabase {
   }
 
   async getCustomListings() {
-    await this.ensureInitialized();
-    return this.col('custom_listings').find({}, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    return m.CustomListing.find({}, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async addHostListing(userId, listing) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
     const created = {
       ...listing,
@@ -478,7 +498,11 @@ export class MongoDatabase {
       ownerId: userId,
       createdAt: new Date().toISOString(),
     };
-    await this.col('custom_listings').insertOne({ ...created });
+    await m.CustomListing.create(created);
+    await m.User.updateOne(
+      { id: userId },
+      { $set: { role: 'host', updatedAt: new Date().toISOString() } }
+    );
 
     const ntf = {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
@@ -489,22 +513,29 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
       targetListingId: created.id,
     };
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
-    const st = await this.col('user_states').findOne({ userId }, NO_ID);
-    return { listing: created, notifications: st?.notifications || [] };
+    const [st, userDoc] = await Promise.all([
+      m.UserState.findOne({ userId }, NO_ID).lean(),
+      this.findUserById(userId),
+    ]);
+    return {
+      listing: created,
+      user: sanitizeUser(userDoc),
+      notifications: st?.notifications || [],
+    };
   }
 
   async getCustomReviews(listingId) {
-    await this.ensureInitialized();
-    return this.col('custom_reviews').find({ listingId }, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    return m.CustomReview.find({ listingId }, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async getAllCustomReviews() {
-    await this.ensureInitialized();
-    const docs = await this.col('custom_reviews').find({}, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    const docs = await m.CustomReview.find({}, NO_ID).sort({ createdAt: -1 }).lean();
     const map = {};
     for (const r of docs) {
       if (!map[r.listingId]) map[r.listingId] = [];
@@ -513,8 +544,18 @@ export class MongoDatabase {
     return map;
   }
 
+  async hasBookingForListing(userId, listingId) {
+    if (!userId || !listingId) return false;
+    const m = await this.ensureInitialized();
+    const hit = await m.Trip.findOne(
+      { userId, 'listing.id': listingId, status: { $ne: 'cancelled' } },
+      NO_ID
+    ).lean();
+    return Boolean(hit);
+  }
+
   async addReview(listingId, review) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const created = {
       id: `rev_${crypto.randomUUID().slice(0, 8)}`,
       listingId,
@@ -522,7 +563,27 @@ export class MongoDatabase {
       date: new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
       createdAt: new Date().toISOString(),
     };
-    await this.col('custom_reviews').insertOne({ ...created });
+    await m.CustomReview.create(created);
+    return this.getCustomReviews(listingId);
+  }
+
+  async deleteReview(userId, listingId, reviewId) {
+    const m = await this.ensureInitialized();
+    const target = await m.CustomReview.findOne({ id: reviewId, listingId }, NO_ID).lean();
+    if (!target) {
+      const err = new Error('Review not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+    const hostListing = await m.CustomListing.findOne({ id: listingId }, NO_ID).lean();
+    const isAuthor = target.userId && target.userId === userId;
+    const isHost = hostListing && hostListing.ownerId === userId;
+    if (!isAuthor && !isHost) {
+      const err = new Error('You do not have permission to delete this review.');
+      err.statusCode = 403;
+      throw err;
+    }
+    await m.CustomReview.deleteOne({ id: reviewId, listingId });
     return this.getCustomReviews(listingId);
   }
 
@@ -532,6 +593,7 @@ export class MongoDatabase {
   }
 
   async setPreferences(userId, patch) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const current = st.preferences || { ...DEFAULT_PREFERENCES };
     const currency = ['INR', 'USD', 'EUR', 'GBP'].includes(patch.currency)
@@ -541,15 +603,16 @@ export class MongoDatabase {
       ? patch.language
       : current.language;
     const next = { currency, language, updatedAt: new Date().toISOString() };
-    await this.col('user_states').updateOne({ userId }, { $set: { preferences: next } });
+    await m.UserState.updateOne({ userId }, { $set: { preferences: next } });
     return next;
   }
 
   async checkListingAvailability(listingId, checkIn, checkOut) {
-    await this.ensureInitialized();
-    const activeTrips = await this.col('trips')
-      .find({ 'listing.id': listingId, status: { $ne: 'cancelled' } }, NO_ID)
-      .toArray();
+    const m = await this.ensureInitialized();
+    const activeTrips = await m.Trip.find(
+      { 'listing.id': listingId, status: { $ne: 'cancelled' } },
+      NO_ID
+    ).lean();
     const bookedRanges = activeTrips
       .filter((t) => t.checkIn && t.checkOut)
       .map((t) => ({ checkIn: t.checkIn, checkOut: t.checkOut, tripId: t.id }));
@@ -572,12 +635,12 @@ export class MongoDatabase {
   }
 
   async getTripById(userId, tripId) {
-    await this.ensureInitialized();
-    return this.col('trips').findOne({ id: tripId, userId }, NO_ID);
+    const m = await this.ensureInitialized();
+    return m.Trip.findOne({ id: tripId, userId }, NO_ID).lean();
   }
 
   async addReport(report) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const entry = {
       id: `rep_${crypto.randomUUID().slice(0, 8)}`,
       listingId: report.listingId,
@@ -587,18 +650,18 @@ export class MongoDatabase {
       status: 'received',
       createdAt: new Date().toISOString(),
     };
-    await this.col('reports').insertOne({ ...entry });
+    await m.Report.create(entry);
     return entry;
   }
 
   async getReports(userId) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const query = userId ? { reporterId: userId } : {};
-    return this.col('reports').find(query, NO_ID).sort({ createdAt: -1 }).toArray();
+    return m.Report.find(query, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async addSupportTicket(userId, ticket) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const entry = {
       id: `sup_${crypto.randomUUID().slice(0, 8)}`,
       userId: userId || null,
@@ -609,7 +672,7 @@ export class MongoDatabase {
       status: 'open',
       createdAt: new Date().toISOString(),
     };
-    await this.col('support_tickets').insertOne({ ...entry });
+    await m.SupportTicket.create(entry);
 
     if (userId) {
       await this.ensureUserState(userId);
@@ -621,7 +684,7 @@ export class MongoDatabase {
         read: false,
         createdAt: new Date().toISOString(),
       };
-      await this.col('user_states').updateOne(
+      await m.UserState.updateOne(
         { userId },
         { $push: { notifications: { $each: [ntf], $position: 0 } } }
       );
@@ -631,18 +694,18 @@ export class MongoDatabase {
 
   async getSupportTickets(userId) {
     if (!userId) return [];
-    await this.ensureInitialized();
-    return this.col('support_tickets').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    return m.SupportTicket.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async getHostListings(userId) {
-    await this.ensureInitialized();
-    return this.col('custom_listings').find({ ownerId: userId }, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    return m.CustomListing.find({ ownerId: userId }, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async updateHostListing(userId, listingId, patch) {
-    await this.ensureInitialized();
-    const target = await this.col('custom_listings').findOne({ id: listingId }, NO_ID);
+    const m = await this.ensureInitialized();
+    const target = await m.CustomListing.findOne({ id: listingId }, NO_ID).lean();
     if (!target) {
       const err = new Error('Hosted listing not found.');
       err.statusCode = 404;
@@ -657,21 +720,46 @@ export class MongoDatabase {
     const allowed = {};
     if (typeof patch.title === 'string' && patch.title.trim()) allowed.title = patch.title.trim();
     if (typeof patch.description === 'string') allowed.description = patch.description.trim();
+    if (typeof patch.city === 'string' && patch.city.trim()) allowed.city = patch.city.trim();
+    if (typeof patch.neighborhood === 'string' && patch.neighborhood.trim()) {
+      allowed.neighborhood = patch.neighborhood.trim();
+    }
+    if (typeof patch.propertyType === 'string' && patch.propertyType.trim()) {
+      allowed.propertyType = patch.propertyType.trim();
+    }
+    if (typeof patch.spaceType === 'string' && patch.spaceType.trim()) {
+      allowed.placeScope = patch.spaceType === 'Private room' ? 'Room' : 'Entire home';
+    }
     if (patch.pricePerNight !== undefined) {
       const price = Number(patch.pricePerNight);
       if (Number.isFinite(price) && price >= 500) allowed.pricePerNight = Math.round(price);
     }
+    if (patch.bedrooms !== undefined && Number.isFinite(Number(patch.bedrooms))) {
+      allowed.bedrooms = Math.max(1, Number(patch.bedrooms));
+      allowed.beds = Math.max(1, Number(patch.beds || patch.bedrooms));
+    }
+    if (patch.bathrooms !== undefined && Number.isFinite(Number(patch.bathrooms))) {
+      allowed.bathrooms = Math.max(1, Number(patch.bathrooms));
+    }
+    if (patch.guests !== undefined && Number.isFinite(Number(patch.guests))) {
+      allowed.guests = Math.max(1, Number(patch.guests));
+    }
+    if (typeof patch.allowsPets === 'boolean') allowed.allowsPets = patch.allowsPets;
     if (typeof patch.instantBook === 'boolean') allowed.instantBook = patch.instantBook;
+    if (Array.isArray(patch.amenities)) allowed.amenities = patch.amenities.filter((a) => typeof a === 'string');
+    if (Array.isArray(patch.images) && patch.images.length > 0) {
+      allowed.images = patch.images.filter((u) => typeof u === 'string' && u.startsWith('http'));
+    }
     if (typeof patch.status === 'string') allowed.status = patch.status;
 
     const updated = { ...target, ...allowed, updatedAt: new Date().toISOString() };
-    await this.col('custom_listings').replaceOne({ id: listingId }, updated);
+    await m.CustomListing.replaceOne({ id: listingId }, updated);
     return updated;
   }
 
   async deleteHostListing(userId, listingId) {
-    await this.ensureInitialized();
-    const target = await this.col('custom_listings').findOne({ id: listingId }, NO_ID);
+    const m = await this.ensureInitialized();
+    const target = await m.CustomListing.findOne({ id: listingId }, NO_ID).lean();
     if (!target) {
       const err = new Error('Hosted listing not found.');
       err.statusCode = 404;
@@ -682,11 +770,32 @@ export class MongoDatabase {
       err.statusCode = 403;
       throw err;
     }
-    await this.col('custom_listings').deleteOne({ id: listingId });
+    await m.CustomListing.deleteOne({ id: listingId });
     return { deletedId: listingId };
   }
 
+  async getHostBookings(userId) {
+    const m = await this.ensureInitialized();
+    const myListings = await this.getHostListings(userId);
+    const myIds = Array.from(new Set(myListings.map((l) => l.id)));
+    if (myIds.length === 0) return [];
+    const bookedTrips = await m.Trip.find({ 'listing.id': { $in: myIds } }, NO_ID)
+      .sort({ createdAt: -1 })
+      .lean();
+    const guestIds = Array.from(new Set(bookedTrips.map((t) => t.userId).filter(Boolean)));
+    const guests = guestIds.length
+      ? await m.User.find({ id: { $in: guestIds } }, NO_ID).lean()
+      : [];
+    const guestMap = Object.fromEntries(guests.map((g) => [g.id, g]));
+    return bookedTrips.map((t) => ({
+      ...t,
+      guestName: guestMap[t.userId]?.name || 'Guest',
+      guestContact: guestMap[t.userId]?.email || guestMap[t.userId]?.phone || '',
+    }));
+  }
+
   async getHostEarnings(userId) {
+    const m = await this.ensureInitialized();
     const myListings = await this.getHostListings(userId);
     const myIds = Array.from(new Set(myListings.map((l) => l.id)));
     if (myIds.length === 0) {
@@ -701,9 +810,10 @@ export class MongoDatabase {
       };
     }
 
-    const bookedTrips = await this.col('trips')
-      .find({ 'listing.id': { $in: myIds }, status: { $ne: 'cancelled' } }, NO_ID)
-      .toArray();
+    const bookedTrips = await m.Trip.find(
+      { 'listing.id': { $in: myIds }, status: { $ne: 'cancelled' } },
+      NO_ID
+    ).lean();
 
     let grossInr = 0;
     let nightsBooked = 0;
@@ -726,26 +836,26 @@ export class MongoDatabase {
 
   async findPaymentIntentByIdempotencyKey(userId, idempotencyKey) {
     if (!idempotencyKey) return null;
-    await this.ensureInitialized();
-    return this.col('payment_intents').findOne({ userId, idempotencyKey }, NO_ID);
+    const m = await this.ensureInitialized();
+    return m.PaymentIntent.findOne({ userId, idempotencyKey }, NO_ID).lean();
   }
 
   async getPaymentIntentById(intentId) {
     if (!intentId) return null;
-    await this.ensureInitialized();
-    return this.col('payment_intents').findOne({ id: intentId }, NO_ID);
+    const m = await this.ensureInitialized();
+    return m.PaymentIntent.findOne({ id: intentId }, NO_ID).lean();
   }
 
   async findPaymentIntentByProviderId(providerIntentId) {
     if (!providerIntentId) return null;
-    await this.ensureInitialized();
-    return this.col('payment_intents').findOne({ providerIntentId }, NO_ID);
+    const m = await this.ensureInitialized();
+    return m.PaymentIntent.findOne({ providerIntentId }, NO_ID).lean();
   }
 
   async recordWebhookEventOnce(eventId, metadata = {}) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     try {
-      await this.col('webhook_events').insertOne({
+      await m.WebhookEvent.create({
         id: eventId,
         ...metadata,
         processedAt: new Date().toISOString(),
@@ -758,7 +868,7 @@ export class MongoDatabase {
   }
 
   async createPaymentIntent(userId, intent) {
-    await this.ensureInitialized();
+    const m = await this.ensureInitialized();
     const entry = {
       id: `pi_${crypto.randomUUID().slice(0, 10)}`,
       userId,
@@ -766,13 +876,14 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
       ...intent,
     };
-    await this.col('payment_intents').insertOne({ ...entry });
+    await m.PaymentIntent.create(entry);
     return entry;
   }
 
   async confirmPaymentAndCreateTrip(userId, { intentId, tripPayload, paymentOverride = null }) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
-    const intent = intentId ? await this.col('payment_intents').findOne({ id: intentId }, NO_ID) : null;
+    const intent = intentId ? await m.PaymentIntent.findOne({ id: intentId }, NO_ID).lean() : null;
     if (intentId && (!intent || intent.userId !== userId)) {
       const err = new Error('Payment session expired or not found.');
       err.statusCode = 404;
@@ -813,10 +924,10 @@ export class MongoDatabase {
       userId,
       createdAt: new Date().toISOString(),
     };
-    await this.col('trips').insertOne({ ...createdTrip });
+    await m.Trip.create(createdTrip);
 
     if (intent) {
-      await this.col('payment_intents').updateOne(
+      await m.PaymentIntent.updateOne(
         { id: intent.id },
         {
           $set: {
@@ -852,30 +963,28 @@ export class MongoDatabase {
       status: 'succeeded',
       createdAt: new Date().toISOString(),
     };
-    await this.col('payments').insertOne({ ...txn });
+    await m.Payment.create(txn);
 
     const ntf = {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
       type: 'booking',
       title: `Payment & booking confirmed · ${createdTrip.confirmationCode}`,
       body: `₹${paidNowInr.toLocaleString('en-IN')} received via ${(
-        createdTrip.payMethod ||
-        createdTrip.paymentMethod ||
-        'UPI'
+        resolvedMethod || 'UPI'
       ).toUpperCase()} for ${createdTrip.listing.title}.`,
       read: false,
       createdAt: new Date().toISOString(),
       targetPage: 'trips',
     };
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
 
     const [trips, st, payments] = await Promise.all([
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('user_states').findOne({ userId }, NO_ID),
-      this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.UserState.findOne({ userId }, NO_ID).lean(),
+      m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
     ]);
 
     return {
@@ -888,8 +997,9 @@ export class MongoDatabase {
   }
 
   async settleTripBalance(userId, tripId, { paymentMethod = 'upi', methodDetail = '' } = {}) {
+    const m = await this.ensureInitialized();
     await this.ensureUserState(userId);
-    const target = await this.col('trips').findOne({ id: tripId, userId }, NO_ID);
+    const target = await m.Trip.findOne({ id: tripId, userId }, NO_ID).lean();
     if (!target) {
       const err = new Error('Reservation not found.');
       err.statusCode = 404;
@@ -918,7 +1028,7 @@ export class MongoDatabase {
       lastPaymentTransactionId: txnId,
       settledAt: new Date().toISOString(),
     };
-    await this.col('trips').replaceOne({ id: tripId, userId }, updatedTrip);
+    await m.Trip.replaceOne({ id: tripId, userId }, updatedTrip);
 
     const txn = {
       id: txnId,
@@ -934,7 +1044,7 @@ export class MongoDatabase {
       status: 'succeeded',
       createdAt: new Date().toISOString(),
     };
-    await this.col('payments').insertOne({ ...txn });
+    await m.Payment.create(txn);
 
     const ntf = {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
@@ -945,15 +1055,15 @@ export class MongoDatabase {
       createdAt: new Date().toISOString(),
       targetPage: 'cost',
     };
-    await this.col('user_states').updateOne(
+    await m.UserState.updateOne(
       { userId },
       { $push: { notifications: { $each: [ntf], $position: 0 } } }
     );
 
     const [trips, st, payments] = await Promise.all([
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('user_states').findOne({ userId }, NO_ID),
-      this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.UserState.findOne({ userId }, NO_ID).lean(),
+      m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
     ]);
 
     return {
@@ -966,15 +1076,16 @@ export class MongoDatabase {
   }
 
   async getPaymentsHistory(userId) {
-    await this.ensureInitialized();
-    return this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray();
+    const m = await this.ensureInitialized();
+    return m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean();
   }
 
   async getUpdatesSnapshot(userId) {
+    const m = await this.ensureInitialized();
     const [st, trips, payments] = await Promise.all([
       this.ensureUserState(userId),
-      this.col('trips').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
-      this.col('payments').find({ userId }, NO_ID).sort({ createdAt: -1 }).toArray(),
+      m.Trip.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
+      m.Payment.find({ userId }, NO_ID).sort({ createdAt: -1 }).lean(),
     ]);
     const notifications = st.notifications || [];
     const unreadCount = notifications.filter((n) => !n.read).length;
@@ -989,6 +1100,7 @@ export class MongoDatabase {
   }
 
   async syncPriceDropUpdates(userId, catalogPool) {
+    const m = await this.ensureInitialized();
     const st = await this.ensureUserState(userId);
     const savedIds = st.wishlist || [];
     const notifications = [...(st.notifications || [])];
@@ -1015,7 +1127,7 @@ export class MongoDatabase {
         createdAt: new Date().toISOString(),
         targetListingId: candidate.id,
       });
-      await this.col('user_states').updateOne({ userId }, { $set: { notifications } });
+      await m.UserState.updateOne({ userId }, { $set: { notifications } });
       added = 1;
     }
 

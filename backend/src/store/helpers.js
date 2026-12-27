@@ -17,7 +17,10 @@ export function normalizePhone(phone) {
 export function sanitizeUser(user) {
   if (!user) return null;
   const { passwordHash: _removed, _id: _mongoId, ...safe } = user;
-  return safe;
+  return {
+    ...safe,
+    role: safe.role === 'host' ? 'host' : 'guest',
+  };
 }
 
 export const DEFAULT_BUDGET = {
@@ -43,7 +46,7 @@ export function buildInitialNotifications(name) {
       id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
       type: 'price_drop',
       title: 'Price drop on your Bengaluru shortlist',
-      body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for 12–14 Dec.',
+      body: 'Sunlit 2BHK Loft off 12th Main, Indiranagar is 12% lower for upcoming dates.',
       read: false,
       createdAt: now,
       targetListingId: 'blr-1',

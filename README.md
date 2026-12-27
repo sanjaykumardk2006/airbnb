@@ -2,11 +2,13 @@
 
 **Student:** Sanjay Kumar | **Domain:** Full Stack  
 **Repository:** https://github.com/sanjaykumardk2006/airbnb  
+**Live Frontend (Vercel):** https://airbnb-booking-60.vercel.app  
+**Live Backend API (Render):** https://airbnb-h896.onrender.com  
 **Deployment Config:** Vercel (`frontend/vercel.json`), Netlify (`frontend/public/_redirects`), Docker (`backend/Dockerfile`)
 
 ## 1. Overview
 
-Full-stack web application recreating **Airbnb India (`airbnb.co.in`)** with separated **`frontend/`** (React SPA) and **`backend/`** (Node.js REST API + MongoDB Atlas) directories for independent deployment. Travellers can browse Homes, Experiences, and Services across Indian cities, filter on an interactive OpenStreetMap, book stays with GST-itemized INR pricing and split payments, manage trips and travel budgets, organize wishlists, and publish host listings.
+Full-stack web application recreating **Airbnb India (`airbnb.co.in`)** with separated **`frontend/`** (React SPA) and **`backend/`** (Express 5 REST API + Mongoose 9 / MongoDB Atlas) directories for independent deployment. Travellers can browse Homes, Experiences, and Services across Indian cities, filter on an interactive OpenStreetMap, book stays with real-time availability conflict blocking and GST-itemized INR pricing, post verified-stay reviews, manage trips and travel budgets, organize wishlists, and publish or manage properties from a role-based Host Dashboard.
 
 ### Project Structure
 
@@ -28,14 +30,15 @@ airbnb/
 │   │   └── utils/            # Currency conversion, date helpers, Stripe tokenization helper
 │   ├── .env.example
 │   └── vercel.json           # SPA rewrite rules for deep-link refresh support
-└── backend/                  # Node.js HTTP REST API + MongoDB Atlas
+└── backend/                  # Express 5 REST API + Mongoose 9 ODM (MongoDB Atlas)
     ├── docs/openapi.yaml     # OpenAPI 3.0.3 specification
     ├── postman_collection.json
     ├── src/
-    │   ├── middleware/       # auth, errorHandler, rateLimit, security headers
-    │   ├── routes/           # auth, listings, bookings, payments, host, user, updates, support
-    │   ├── store/            # MongoDatabase (Atlas) + JsonDatabase/memory fallback adapters
-    │   └── utils/            # scrypt hashing, HS256 JWT, input validation, pricing, Stripe HMAC
+    │   ├── models/           # Mongoose 9 schemas for users, listings, reviews, trips & payments
+    │   ├── middleware/       # auth, requireRole ('guest' | 'host'), errorHandler, rateLimit, security
+    │   ├── routes/           # Express routers: auth, listings, bookings, payments, host, user, updates, support
+    │   ├── store/            # MongoDatabase (Mongoose 9) + JsonDatabase/memory adapters
+    │   └── utils/            # scrypt hashing, HS256 JWT, input validation, pricing, Razorpay/Stripe HMAC
     ├── tests/api.test.js     # Isolated in-memory integration test suite (node:test)
     ├── .env.example
     └── Dockerfile
@@ -43,9 +46,9 @@ airbnb/
 
 ## 2. Tech stack
 
-- **Frontend:** React `19.3.1`, Vite `8.4.0`, `@vitejs/plugin-react` `6.3.0`, ESLint `10.15.0`, CSS design tokens (`tokens.css`), responsive mobile/tablet/desktop layouts, OpenStreetMap Web-Mercator tile map (`InteractiveMap.jsx`)
-- **Backend:** Node.js (`>=20.0.0`, ESM `node:http` REST API), MongoDB Node Driver (`mongodb ^7.10.0`) backed by MongoDB Atlas (`airbnb_india`), with JSON/in-memory adapters for local/offline tests
-- **Authentication & Security:** `crypto.scrypt` password hashing, HS256 JWT (`jti` token revocation on logout), centralized JSON error handling (`errorHandler.js`), rate limiting (`rateLimit.js`), security headers (`security.js`), strict input/query validation (`validate.js`), and PCI-tokenized Stripe-ready PaymentIntents with HMAC-SHA256 webhook verification (`stripe.js`)
+- **Frontend:** React `19.3.1` with `React.lazy` / `Suspense` route & modal code splitting, Vite `8.4.1`, `@vitejs/plugin-react`, ESLint, CSS design tokens (`tokens.css`), responsive mobile/tablet/desktop layouts, OpenStreetMap Web-Mercator tile map (`InteractiveMap.jsx`)
+- **Backend:** Node.js (`>=20.0.0`), **Express `^5.3.0`**, **Mongoose `^9.13.6`** (`mongodb ^7.10.0`) backed by MongoDB Atlas (`airbnb_india`), with JSON/in-memory adapters for isolated local/CI tests
+- **Authentication & Security:** `crypto.scrypt` password hashing, HS256 JWT (`jti` token revocation on logout), role-based access control (`guest` / `host` via `requireRole`), centralized Express error handling (`errorHandler.js`), rate limiting (`rateLimit.js`), security headers (`security.js`), strict input/query validation (`validate.js`), and PCI-tokenized Razorpay / Stripe-ready PaymentIntents with HMAC-SHA256 webhook verification (`razorpay.js`, `stripe.js`)
 - **API Docs & Tests:** OpenAPI 3.0 (`backend/docs/openapi.yaml`), Postman Collection (`backend/postman_collection.json`), Node Test Runner (`node --test tests/*.test.js`)
 
 ## 3. Features
@@ -56,8 +59,9 @@ airbnb/
 - [x] **Authentication & Profile Management:** Signup/login via email or mobile number with country code selector, JWT persistence, profile updates (`name`, `email`, `phone`, `bio`, `location`, `avatar`), password change, and token-revoking logout
 - [x] **Bookings, Stripe-Ready Payments & GST Invoices:** Live availability checks, server-calculated INR quotes, UPI / tokenized Card / NetBanking checkout, idempotent PaymentIntents, Pay-part-now / Split-pay balance settlement, cancellation, and downloadable SAC `996311` GST receipts
 - [x] **Wishlists, Travel Cost Manager & Live Alerts:** Custom wishlist collections, spend vs. budget tracker with GSTIN defaults, split-cost calculator, host messaging inbox, price-drop notification sync, and Help Centre support tickets
-- [x] **Hosting Dashboard:** City-based monthly earnings estimator and authenticated host CRUD (create, edit, and delete listings with ownership enforcement)
-- [x] **Loading, Empty & Error States:** Skeleton loaders, API retry banners, and "No results" empty states across discovery, map search, and deep-linked detail routes
+- [x] **Hosting Dashboard & Role-Based Access:** Role switching (`PATCH /api/auth/role`), Host Dashboard (`GET /api/host/bookings`), city earnings estimator, and authenticated host CRUD (create, full field edit, and delete listings with host ownership enforcement)
+- [x] **Dynamic Reviews & Verified Stays:** Backend-computed `categoryRatings` and `ratingDistribution`, `Verified stay` reviewer badges, and author review deletion (`DELETE /api/listings/:id/reviews/:reviewId`)
+- [x] **Loading, Empty & Error States:** Skeleton loaders, calendar booked-date conflict prevention, API retry banners, and "No results" empty states across discovery, map search, and deep-linked detail routes
 
 ## 4. Screenshots
 
@@ -132,14 +136,16 @@ Machine-readable API documentation is available in [`backend/docs/openapi.yaml`]
 | `POST` | `/api/auth/login` | No | Authenticate via email or phone and return JWT + user state |
 | `GET` | `/api/auth/me` | Yes | Validate JWT and return user profile + saved resources |
 | `PATCH` | `/api/auth/profile` | Yes | Update user name, email, phone, bio, avatar, or location |
+| `PATCH` | `/api/auth/role` | Yes | Switch account role between `guest` and `host` |
 | `POST` | `/api/auth/change-password` | Yes | Verify current password and update stored password hash |
 | `POST` | `/api/auth/logout` | Optional | Revoke the active JWT `jti` on the server |
 | `GET` | `/api/destinations` | No | Fetch suggested Indian destinations and footer inspiration tabs |
 | `GET` | `/api/listings` | No | Filter and sort Homes, Experiences, and Services |
-| `GET` | `/api/listings/:id` | No | Fetch a single listing with merged guest reviews |
-| `GET` | `/api/listings/:id/availability` | No | Check check-in / check-out date availability |
-| `POST` | `/api/listings/:id/reviews` | Yes | Submit a rating and review for a listing |
-| `POST` | `/api/listings/:id/report` | Optional | File a safety/trust report for a listing |
+| `GET` | `/api/listings/:id` | No | Fetch a single listing with merged reviews, category ratings & rating distribution |
+| `GET` | `/api/listings/:id/availability` | No | Check check-in / check-out date availability & booked ranges |
+| `POST` | `/api/listings/:id/reviews` | Yes | Submit a rating and review for a listing (`verifiedBooking` flagged automatically) |
+| `DELETE` | `/api/listings/:id/reviews/:reviewId` | Yes | Delete a review created by the authenticated author |
+| `POST` | `/api/listings/:id/report` | Yes | File a safety/trust report for a listing |
 | `GET` | `/api/map/listings` | No | Filter listings within map bounds (`north/south/east/west`) + viewport summary |
 | `POST` | `/api/bookings/quote` | No | Calculate itemized INR subtotal, fees, 12% GST, and split-pay amounts |
 | `GET` | `/api/payments/config` | No | Return public payment gateway configuration |
@@ -149,9 +155,10 @@ Machine-readable API documentation is available in [`backend/docs/openapi.yaml`]
 | `POST` | `/api/payments/trips/:tripId/settle` | Yes | Settle remaining balance for a split-pay booking |
 | `GET` | `/api/payments/history` | Yes | List authenticated user's payment transactions |
 | `GET` | `/api/host/estimate` | No | Estimate monthly hosting income by city and nights |
-| `GET` / `POST` | `/api/host/listings` | Yes | List or publish host-owned properties |
-| `PATCH` / `DELETE` | `/api/host/listings/:id` | Yes | Update or delete a listing owned by the authenticated host |
-| `GET` | `/api/host/earnings` | Yes | Fetch host earnings breakdown |
+| `GET` / `POST` | `/api/host/listings` | Yes (Host) | List or publish host-owned properties |
+| `PATCH` / `DELETE` | `/api/host/listings/:id` | Yes (Host) | Update or delete a listing owned by the authenticated host |
+| `GET` | `/api/host/bookings` | Yes (Host) | List incoming guest reservations across host listings |
+| `GET` | `/api/host/earnings` | Yes (Host) | Fetch host earnings breakdown |
 | `GET` / `PUT` | `/api/user/wishlist` | Yes | Read or save wishlist listing IDs |
 | `GET` / `PUT` | `/api/user/collections` | Yes | Read or update wishlist collections |
 | `GET` / `POST` | `/api/user/trips` | Yes | List or create confirmed trips |
@@ -187,4 +194,4 @@ npm run build
 
 - When `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (or `STRIPE_SECRET_KEY`) are omitted or left at placeholder values in `backend/.env`, checkout runs through the built-in tokenized payment simulator rather than an external payment gateway.
 - Listing photography relies on external HTTPS URLs (`images.unsplash.com`) and interactive maps load OpenStreetMap raster tiles (`tile.openstreetmap.org`), so internet access is required for media and map tiles.
-- Deployment configs (`frontend/vercel.json`, `frontend/public/_redirects`, `backend/Dockerfile`) are included and verified against production builds; live hosted Vercel/Render URLs can be added at the top of this file once deployed.
+- Deployment configs (`frontend/vercel.json`, `frontend/public/_redirects`, `backend/Dockerfile`) are active in production on Vercel (`https://airbnb-booking-60.vercel.app`) and Render (`https://airbnb-h896.onrender.com`).

@@ -1,4 +1,7 @@
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_API_URL || '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
 const TOKEN_STORAGE_KEY = 'ab_auth_token';
 
 export function getStoredToken() {
@@ -67,6 +70,12 @@ export const authApi = {
       body: JSON.stringify(payload),
     });
   },
+  updateRole(role) {
+    return request('/api/auth/role', {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
   changePassword(payload) {
     return request('/api/auth/change-password', {
       method: 'POST',
@@ -95,6 +104,12 @@ export const listingsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  deleteReview(id, reviewId) {
+    return request(
+      `/api/listings/${encodeURIComponent(id)}/reviews/${encodeURIComponent(reviewId)}`,
+      { method: 'DELETE' }
+    );
   },
   getDestinations() {
     return request('/api/destinations', { method: 'GET' });
@@ -167,6 +182,9 @@ export const hostApi = {
   },
   getEarnings() {
     return request('/api/host/earnings', { method: 'GET' });
+  },
+  getBookings() {
+    return request('/api/host/bookings', { method: 'GET' });
   },
 };
 

@@ -76,15 +76,26 @@ export function ListingDetailPage({
   const [showReport, setShowReport] = useState(false);
   const [showReserveCal, setShowReserveCal] = useState(false);
   const [isAvailable, setIsAvailable] = useState(true);
+  const [bookedRanges, setBookedRanges] = useState([]);
   const [serverQuote, setServerQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const [quoteRetryNonce, setQuoteRetryNonce] = useState(0);
 
-  const [checkIn, setCheckIn] = useState(initialCheckIn || new Date(2026, 11, 12));
-  const [checkOut, setCheckOut] = useState(
-    initialCheckOut || new Date(2026, 11, 12 + (listing.nights || 2))
-  );
+  const [checkIn, setCheckIn] = useState(() => {
+    if (initialCheckIn) return initialCheckIn;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + 1);
+    return d;
+  });
+  const [checkOut, setCheckOut] = useState(() => {
+    if (initialCheckOut) return initialCheckOut;
+    const base = initialCheckIn ? new Date(initialCheckIn) : new Date();
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + (initialCheckIn ? 0 : 1) + (listing.nights || 2));
+    return base;
+  });
   const [guestCount, setGuestCount] = useState(
     Math.min(listing.guests || 2, Math.max(1, initialGuests || 2))
   );
@@ -123,14 +134,22 @@ export function ListingDetailPage({
         .then((res) => {
           if (cancelled) return;
           if (res.quote) setServerQuote(res.quote);
-          if (res.availability) setIsAvailable(Boolean(res.availability.available));
+          if (res.availability) {
+            setIsAvailable(Boolean(res.availability.available));
+            setBookedRanges(
+              Array.isArray(res.availability.bookedRanges) ? res.availability.bookedRanges : []
+            );
+          }
         })
         .catch((err) => {
           if (stayCheck && checkInIso && checkOutIso) {
             listingsApi
               .checkAvailability(listing.id, { checkIn: checkInIso, checkOut: checkOutIso })
               .then((av) => {
-                if (!cancelled) setIsAvailable(Boolean(av.available));
+                if (!cancelled) {
+                  setIsAvailable(Boolean(av.available));
+                  setBookedRanges(Array.isArray(av.bookedRanges) ? av.bookedRanges : []);
+                }
               })
               .catch(() => {
                 if (!cancelled) {
@@ -439,6 +458,7 @@ export function ListingDetailPage({
                   checkIn={checkIn}
                   checkOut={checkOut}
                   nights={nights}
+                  bookedRanges={bookedRanges}
                   onChangeDates={(inD, outD) => {
                     setCheckIn(inD);
                     setCheckOut(outD);
@@ -456,7 +476,10 @@ export function ListingDetailPage({
                 </div>
 
                 <div className="ab-rating-bars">
-                  {RATING_CATEGORIES.map((cat) => (
+                  {(Array.isArray(listing.categoryRatings) && listing.categoryRatings.length > 0
+                    ? listing.categoryRatings
+                    : RATING_CATEGORIES
+                  ).map((cat) => (
                     <div key={cat.label} className="ab-rating-bar-row">
                       <span>{cat.label}</span>
                       <div className="ab-bar-right">
@@ -478,7 +501,23 @@ export function ListingDetailPage({
                       <div className="ab-review-author">
                         <span className="ab-review-avatar">{rev.author.charAt(0)}</span>
                         <div>
-                          <strong>{rev.author}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong>{rev.author}</strong>
+                            {rev.verifiedBooking && (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  color: '#008a05',
+                                  background: '#eef8ef',
+                                  padding: '1px 6px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                Verified stay
+                              </span>
+                            )}
+                          </div>
                           <div>{rev.city}</div>
                         </div>
                       </div>
@@ -591,6 +630,7 @@ export function ListingDetailPage({
                       checkIn={checkIn}
                       checkOut={checkOut}
                       nights={nights}
+                      bookedRanges={bookedRanges}
                       onChangeDates={(inD, outD) => {
                         setCheckIn(inD);
                         setCheckOut(outD);
@@ -637,18 +677,23 @@ export function ListingDetailPage({
                   type="button"
                   className="ab-rausch-cta"
                   disabled={!isAvailable}
-                  onClick={() =>
+                  onClick={() => {
+                    if (isStay && (!checkIn || !checkOut)) {
+                      setShowReserveCal(true);
+                      onShowToast?.('Please select check-in and check-out dates.');
+                      return;
+                    }
                     onProceedToReserve({
                       listing,
                       nights,
                       checkIn: isStay ? checkInIso : undefined,
                       checkOut: isStay ? checkOutIso : undefined,
-                      checkInLabel: checkIn ? formatShortDate(checkIn) : '12 Dec',
-                      checkOutLabel: checkOut ? formatShortDate(checkOut) : '14 Dec',
+                      checkInLabel: checkIn ? formatShortDate(checkIn) : '',
+                      checkOutLabel: checkOut ? formatShortDate(checkOut) : '',
                       guests: guestCount,
                       totalInr: grandTotal,
-                    })
-                  }
+                    });
+                  }}
                 >
                   {isAvailable ? 'Reserve' : 'Dates unavailable'}
                 </button>

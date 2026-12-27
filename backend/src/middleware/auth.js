@@ -28,6 +28,7 @@ export async function requireAuth(req, res, db) {
   }
 
   req.authPayload = payload;
+  req.user = user;
   return user;
 }
 
@@ -39,4 +40,26 @@ export async function optionalAuth(req, db) {
   if (!payload || !payload.sub) return null;
   if (payload.jti && (await db.isTokenRevoked(payload.jti))) return null;
   return db.findUserById(payload.sub);
+}
+
+export function createAuthMiddleware(db) {
+  return async (req, res, next) => {
+    const user = await requireAuth(req, res, db);
+    if (!user) return;
+    next();
+  };
+}
+
+export function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    const role = req.user?.role === 'host' ? 'host' : 'guest';
+    if (!allowedRoles.includes(role)) {
+      return sendError(
+        res,
+        403,
+        `Access restricted to ${allowedRoles.join(' or ')} accounts.`
+      );
+    }
+    return next();
+  };
 }

@@ -67,6 +67,7 @@ export function ListingCard({
           src={images[imgIdx]}
           alt={item.fullTitle || item.title}
           className="ab-card-img"
+          maxWidth={600}
         />
 
         {badgeText && <span className="ab-card-badge">{badgeText}</span>}

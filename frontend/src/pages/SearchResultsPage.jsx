@@ -8,6 +8,9 @@ import { InteractiveMap } from '../components/Discovery/InteractiveMap';
 export function SearchResultsPage({
   activePillar = 'homes',
   items,
+  loading = false,
+  error = '',
+  onRetry,
   locationLabel,
   activeCategory,
   guests = 0,
@@ -282,6 +285,17 @@ export function SearchResultsPage({
           </select>
         </div>
 
+        {error && (
+          <div className="ab-api-status-banner is-error" role="alert">
+            <span>{error}</span>
+            {onRetry && (
+              <button type="button" className="ab-api-retry-btn" onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
         {mapLoading && (
           <div className="ab-api-status-banner" role="status" aria-live="polite">
             <span>Updating map results…</span>
@@ -301,7 +315,17 @@ export function SearchResultsPage({
           </div>
         )}
 
-        {visibleItems.length === 0 ? (
+        {loading && visibleItems.length === 0 ? (
+          <div className="ab-skeleton-grid" aria-busy="true" aria-label="Loading search results">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="ab-skeleton-card">
+                <div className="ab-skeleton-media" />
+                <div className="ab-skeleton-line" />
+                <div className="ab-skeleton-line is-short" />
+              </div>
+            ))}
+          </div>
+        ) : visibleItems.length === 0 ? (
           <div className="ab-empty-results">
             <h3>No results</h3>
             <p>
