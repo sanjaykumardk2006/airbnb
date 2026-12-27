@@ -6,6 +6,8 @@ import { readJsonBody, readRawBody, safeDecodeParam, sendError, sendJson } from 
 import { calculateBookingQuote } from '../utils/pricing.js';
 import {
   createRazorpayOrder,
+  extractRazorpayMethodDetails,
+  fetchRazorpayPayment,
   isRazorpayConfigured,
   verifyRazorpayPaymentSignature,
 } from '../utils/razorpay.js';
@@ -322,7 +324,8 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       return sendError(res, 400, 'Payment intent listing mismatch.');
     }
 
-    // Verify Razorpay Standard Checkout HMAC-SHA256 signature before confirming booking
+    // Verify Razorpay Standard Checkout HMAC-SHA256 signature & fetch live payment method before confirming booking
+    let verifiedGatewayPayment = null;
     if (storedIntent.provider === 'razorpay') {
       const orderId = String(body.razorpayOrderId || '');
       const paymentId = String(body.razorpayPaymentId || '');
@@ -342,6 +345,25 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       if (!verified) {
         return sendError(res, 400, 'Invalid Razorpay payment signature.');
       }
+
+      const rzpPayment = await fetchRazorpayPayment(paymentId);
+      if (rzpPayment.order_id && rzpPayment.order_id !== storedIntent.providerOrderId) {
+        return sendError(res, 400, 'Razorpay payment does not match this order.');
+      }
+      if (!['captured', 'authorized'].includes(String(rzpPayment.status || '').toLowerCase())) {
+        return sendError(res, 402, `Payment not completed (status: ${rzpPayment.status}).`);
+      }
+      if (Number(rzpPayment.amount || 0) < Number(storedIntent.amountPaise || 0)) {
+        return sendError(res, 400, 'Paid Razorpay amount is less than the required total.');
+      }
+      const extracted = extractRazorpayMethodDetails(rzpPayment);
+      verifiedGatewayPayment = {
+        provider: 'razorpay',
+        providerOrderId: orderId,
+        providerPaymentId: paymentId,
+        method: extracted.method,
+        methodDetail: extracted.methodDetail,
+      };
     }
 
     // If Stripe live key is active, verify actual PaymentIntent status directly with Stripe API
@@ -391,8 +413,12 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
       checkOutLabel: tripPayload.checkOutLabel || undefined,
       nights: storedIntent.quote?.nights || Number(tripPayload.nights || 2),
       guests: storedIntent.quote?.guests || Number(tripPayload.guests || 2),
-      payMethod: storedIntent.paymentMethod,
-      paymentMethod: storedIntent.paymentMethod,
+      payMethod: verifiedGatewayPayment?.method || storedIntent.paymentMethod,
+      paymentMethod: verifiedGatewayPayment?.method || storedIntent.paymentMethod,
+      methodDetail: verifiedGatewayPayment?.methodDetail || storedIntent.methodDetail,
+      paymentProvider: verifiedGatewayPayment?.provider || storedIntent.provider || 'simulator',
+      providerOrderId: verifiedGatewayPayment?.providerOrderId || storedIntent.providerOrderId || null,
+      providerPaymentId: verifiedGatewayPayment?.providerPaymentId || storedIntent.providerIntentId || null,
       paySchedule: storedIntent.paySchedule,
       gstin: storedIntent.gstin,
       gstNumber: storedIntent.gstin,
@@ -405,6 +431,7 @@ export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvi
     const result = await db.confirmPaymentAndCreateTrip(user.id, {
       intentId: storedIntent.id,
       tripPayload: safeTripPayload,
+      paymentOverride: verifiedGatewayPayment,
     });
     return sendJson(res, 201, result);
   }

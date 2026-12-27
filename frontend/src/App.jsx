@@ -533,6 +533,7 @@ function AirbnbShell() {
               searchState.where.trim() || (activeCategory !== 'all' ? activeCategory : '')
             }
             activeCategory={activeCategory}
+            guests={searchGuestsTotal}
             filters={filters}
             currency={currency}
             savedIds={savedIds}

@@ -183,6 +183,51 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     });
     assert.equal(confirmRes.status, 201);
     assert.ok(confirmRes.data.trip?.id);
+    assert.equal(confirmRes.data.trip.payMethod, 'upi');
+    assert.equal(confirmRes.data.trip.methodDetail, `UPI (user.${runTag}@okicici)`);
+    assert.equal(confirmRes.data.payments[0]?.method, 'upi');
+    assert.equal(confirmRes.data.payments[0]?.methodDetail, `UPI (user.${runTag}@okicici)`);
+
+    // Verify GET /api/payments/history returns persisted payment method details
+    const payHistory = await jsonReq(ctx.baseUrl, '/api/payments/history', { token: tokenB });
+    assert.equal(payHistory.status, 200);
+    assert.equal(payHistory.data.payments[0]?.method, 'upi');
+    assert.equal(payHistory.data.payments[0]?.methodDetail, `UPI (user.${runTag}@okicici)`);
+
+    // Verify owner CRUD on host listing (update -> list -> delete -> 404 on refetch)
+    const ownerPatch = await jsonReq(ctx.baseUrl, `/api/host/listings/${hostListingId}`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { pricePerNight: 4250 },
+    });
+    assert.equal(ownerPatch.status, 200);
+    assert.equal(ownerPatch.data.listing.pricePerNight, 4250);
+
+    const ownerDelete = await jsonReq(ctx.baseUrl, `/api/host/listings/${hostListingId}`, {
+      method: 'DELETE',
+      token: tokenA,
+    });
+    assert.equal(ownerDelete.status, 200);
+
+    const afterDelete = await jsonReq(ctx.baseUrl, `/api/listings/${hostListingId}`);
+    assert.equal(afterDelete.status, 404);
+
+    // Verify trip cancel + wishlist CRUD
+    const cancelTripRes = await jsonReq(
+      ctx.baseUrl,
+      `/api/user/trips/${confirmRes.data.trip.id}/cancel`,
+      { method: 'PATCH', token: tokenB }
+    );
+    assert.equal(cancelTripRes.status, 200);
+    assert.equal(cancelTripRes.data.trips[0]?.status, 'cancelled');
+
+    const wlPut = await jsonReq(ctx.baseUrl, '/api/user/wishlist', {
+      method: 'PUT',
+      token: tokenB,
+      body: { wishlist: ['blr-1', 'goa-1'] },
+    });
+    assert.equal(wlPut.status, 200);
+    assert.deepEqual(wlPut.data.wishlist, ['blr-1', 'goa-1']);
 
     // Logout revokes token
     const logoutRes = await jsonReq(ctx.baseUrl, '/api/auth/logout', {

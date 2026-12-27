@@ -375,6 +375,7 @@ export function CostManagerPage({
                       <div className="ab-card-sub">
                         {txn.id} · {(txn.method || 'upi').toUpperCase()}
                         {txn.methodDetail ? ` (${txn.methodDetail})` : ''}
+                        {txn.provider ? ` · ${txn.provider.toUpperCase()}` : ''}
                       </div>
                     </div>
                     <div className="ab-ledger-right tabular-nums">

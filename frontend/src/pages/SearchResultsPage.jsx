@@ -10,6 +10,7 @@ export function SearchResultsPage({
   items,
   locationLabel,
   activeCategory,
+  guests = 0,
   filters,
   currency,
   savedIds,
@@ -42,10 +43,17 @@ export function SearchResultsPage({
           pillar: activePillar,
           where: locationLabel && locationLabel !== activeCategory ? locationLabel : undefined,
           category: activeCategory && activeCategory !== 'all' ? activeCategory : undefined,
+          guests: guests > 0 ? guests : undefined,
           minPrice: filters.minPrice > 1500 ? filters.minPrice : undefined,
           maxPrice: filters.maxPrice < 20000 ? filters.maxPrice : undefined,
+          minBedrooms: filters.minBedrooms > 0 ? filters.minBedrooms : undefined,
+          minBeds: filters.minBeds > 0 ? filters.minBeds : undefined,
+          minBathrooms: filters.minBathrooms > 0 ? filters.minBathrooms : undefined,
           propertyType: filters.propertyType !== 'Any type' ? filters.propertyType : undefined,
+          propertyKinds: filters.propertyKinds?.length ? filters.propertyKinds.join(',') : undefined,
           amenities: filters.amenities?.length ? filters.amenities.join(',') : undefined,
+          accessibility: filters.accessibility?.length ? filters.accessibility.join(',') : undefined,
+          hostLanguages: filters.hostLanguages?.length ? filters.hostLanguages.join(',') : undefined,
           instantBook: filters.instantBook ? 'true' : undefined,
           selfCheckIn: filters.selfCheckIn ? 'true' : undefined,
           allowsPets: filters.allowsPets ? 'true' : undefined,
@@ -81,7 +89,7 @@ export function SearchResultsPage({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [mapBounds, activePillar, locationLabel, activeCategory, filters, sortBy, mapRetryNonce]);
+  }, [mapBounds, activePillar, locationLabel, activeCategory, guests, filters, sortBy, mapRetryNonce]);
 
   const activeServerMap = mapBounds && serverMapState?.bounds === mapBounds ? serverMapState : null;
 
@@ -169,6 +177,55 @@ export function SearchResultsPage({
       id: 'fc',
       label: 'Free cancellation',
       onRemove: () => onPatchFilters({ freeCancellation: false }),
+    });
+  }
+  if (filters.minBedrooms > 0) {
+    chips.push({
+      id: 'bed',
+      label: `${filters.minBedrooms}+ bedrooms`,
+      onRemove: () => onPatchFilters({ minBedrooms: 0 }),
+    });
+  }
+  if (filters.minBeds > 0) {
+    chips.push({
+      id: 'beds',
+      label: `${filters.minBeds}+ beds`,
+      onRemove: () => onPatchFilters({ minBeds: 0 }),
+    });
+  }
+  if ((filters.minBathrooms || 0) > 0) {
+    chips.push({
+      id: 'bath',
+      label: `${filters.minBathrooms}+ bathrooms`,
+      onRemove: () => onPatchFilters({ minBathrooms: 0 }),
+    });
+  }
+  if ((filters.propertyKinds || []).length > 0) {
+    chips.push({
+      id: 'pkinds',
+      label: filters.propertyKinds.join(', '),
+      onRemove: () => onPatchFilters({ propertyKinds: [] }),
+    });
+  }
+  if ((filters.amenities || []).length > 0) {
+    chips.push({
+      id: 'amenities',
+      label: `${filters.amenities.length} amenities`,
+      onRemove: () => onPatchFilters({ amenities: [] }),
+    });
+  }
+  if ((filters.accessibility || []).length > 0) {
+    chips.push({
+      id: 'access',
+      label: `${filters.accessibility.length} accessibility`,
+      onRemove: () => onPatchFilters({ accessibility: [] }),
+    });
+  }
+  if ((filters.hostLanguages || []).length > 0) {
+    chips.push({
+      id: 'langs',
+      label: filters.hostLanguages.join(', '),
+      onRemove: () => onPatchFilters({ hostLanguages: [] }),
     });
   }
   if (mapBounds) {

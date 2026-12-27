@@ -367,7 +367,9 @@ export class JsonDatabase {
           confirmationCode: target.confirmationCode,
           listingTitle: target.listing?.title || 'Stay',
           type: 'refund',
+          provider: target.paymentProvider || 'simulator',
           method: target.payMethod || target.paymentMethod || 'upi',
+          methodDetail: target.methodDetail || '',
           amountInr: refundAmount,
           status: 'refunded',
           createdAt: new Date().toISOString(),
@@ -804,7 +806,7 @@ export class JsonDatabase {
     });
   }
 
-  async confirmPaymentAndCreateTrip(userId, { intentId, tripPayload }) {
+  async confirmPaymentAndCreateTrip(userId, { intentId, tripPayload, paymentOverride = null }) {
     return this.mutate((data) => {
       const intent = intentId ? data.paymentIntents[intentId] : null;
       if (intentId && (!intent || intent.userId !== userId)) {
@@ -825,9 +827,21 @@ export class JsonDatabase {
       const paidNowInr = Number(intent?.amountDueNowInr ?? tripPayload.paidNowInr ?? totalInr);
       const remainingBalanceInr = Math.max(0, totalInr - paidNowInr);
       const txnId = `txn_${crypto.randomUUID().slice(0, 10)}`;
+      const resolvedMethod =
+        paymentOverride?.method || tripPayload.payMethod || tripPayload.paymentMethod || intent?.paymentMethod || 'upi';
+      const resolvedDetail = paymentOverride?.methodDetail || intent?.methodDetail || tripPayload.methodDetail || '';
+      const resolvedProvider = paymentOverride?.provider || intent?.provider || tripPayload.paymentProvider || 'simulator';
+      const resolvedOrderId = paymentOverride?.providerOrderId || intent?.providerOrderId || null;
+      const resolvedPaymentId = paymentOverride?.providerPaymentId || intent?.providerIntentId || null;
 
       const createdTrip = {
         ...tripPayload,
+        payMethod: resolvedMethod,
+        paymentMethod: resolvedMethod,
+        methodDetail: resolvedDetail,
+        paymentProvider: resolvedProvider,
+        providerOrderId: resolvedOrderId,
+        providerPaymentId: resolvedPaymentId,
         totalInr,
         paidNowInr,
         remainingBalanceInr,
@@ -843,6 +857,11 @@ export class JsonDatabase {
       if (intent) {
         data.paymentIntents[intent.id] = {
           ...intent,
+          paymentMethod: resolvedMethod,
+          methodDetail: resolvedDetail,
+          provider: resolvedProvider,
+          providerOrderId: resolvedOrderId,
+          providerPaymentId: resolvedPaymentId,
           status: 'succeeded',
           transactionId: txnId,
           tripId: createdTrip.id,
@@ -860,8 +879,11 @@ export class JsonDatabase {
         confirmationCode: createdTrip.confirmationCode,
         listingTitle: createdTrip.listing?.title || 'Airbnb Stay',
         type: 'charge',
-        method: createdTrip.payMethod || createdTrip.paymentMethod || 'upi',
-        methodDetail: intent?.methodDetail || '',
+        provider: resolvedProvider,
+        providerOrderId: resolvedOrderId,
+        providerPaymentId: resolvedPaymentId,
+        method: resolvedMethod,
+        methodDetail: resolvedDetail,
         amountInr: paidNowInr,
         remainingBalanceInr,
         status: 'succeeded',

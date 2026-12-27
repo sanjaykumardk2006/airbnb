@@ -28,9 +28,9 @@ export function safeDecodeParam(raw) {
 export function applyCors(req, res) {
   const allowedList = config.corsOrigin
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
-  const reqOrigin = req.headers.origin;
+  const reqOrigin = (req.headers.origin || '').replace(/\/+$/, '');
   let allowOrigin = '*';
   if (!allowedList.includes('*')) {
     allowOrigin = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : allowedList[0] || '';
@@ -44,7 +44,7 @@ export function applyCors(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, Idempotency-Key, Stripe-Signature'
+    'Content-Type, Authorization, Idempotency-Key, Stripe-Signature, X-Razorpay-Signature'
   );
   res.setHeader('Access-Control-Max-Age', '86400');
 }
