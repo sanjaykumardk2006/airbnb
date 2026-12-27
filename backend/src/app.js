@@ -12,6 +12,8 @@ import { handleUserRoutes } from './routes/user.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { applySecurityHeaders } from './middleware/security.js';
+import { isRazorpayConfigured } from './utils/razorpay.js';
+import { isStripeConfigured } from './utils/stripe.js';
 import { applyCors, sendError, sendJson } from './utils/http.js';
 
 export function createApp({
@@ -20,6 +22,7 @@ export function createApp({
   mongoUri = config.mongoUri,
   mongoDbName = config.mongoDbName,
   rateLimitMaxAuth = config.rateLimitMaxAuth,
+  paymentProvider = 'auto',
 } = {}) {
   const resolvedMode =
     storageMode || (dataFile && dataFile !== config.dataFile ? 'json' : config.storageMode);
@@ -66,7 +69,8 @@ export function createApp({
           storageMode: db.storageMode,
           dbConnected,
           dbName: db.storageMode === 'mongodb' ? db.dbName : undefined,
-          stripeConfigured: Boolean(config.stripeSecretKey && !config.stripeSecretKey.includes('replace_me')),
+          razorpayConfigured: paymentProvider !== 'simulator' && isRazorpayConfigured(),
+          stripeConfigured: paymentProvider !== 'simulator' && isStripeConfigured(),
           timestamp: new Date().toISOString(),
         });
       }
@@ -92,7 +96,7 @@ export function createApp({
 
       if ((await handleAuthRoutes(req, res, pathname, db)) || res.writableEnded) return;
       if ((await handleBookingRoutes(req, res, url, db)) || res.writableEnded) return;
-      if ((await handlePaymentRoutes(req, res, pathname, db)) || res.writableEnded) return;
+      if ((await handlePaymentRoutes(req, res, pathname, db, { paymentProvider })) || res.writableEnded) return;
       if ((await handleListingRoutes(req, res, url, db)) || res.writableEnded) return;
       if ((await handleHostRoutes(req, res, url, db)) || res.writableEnded) return;
       if ((await handleSupportRoutes(req, res, pathname, db)) || res.writableEnded) return;

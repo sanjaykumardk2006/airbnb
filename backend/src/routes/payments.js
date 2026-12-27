@@ -5,6 +5,11 @@ import { requireAuth } from '../middleware/auth.js';
 import { readJsonBody, readRawBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { calculateBookingQuote } from '../utils/pricing.js';
 import {
+  createRazorpayOrder,
+  isRazorpayConfigured,
+  verifyRazorpayPaymentSignature,
+} from '../utils/razorpay.js';
+import {
   createStripePaymentIntent,
   isStripeConfigured,
   retrieveStripePaymentIntent,
@@ -54,16 +59,21 @@ function timingSafeHexEquals(aHex, bHex) {
   }
 }
 
-export async function handlePaymentRoutes(req, res, pathname, db) {
+export async function handlePaymentRoutes(req, res, pathname, db, { paymentProvider = 'auto' } = {}) {
   if (!pathname.startsWith('/api/payments/')) return false;
 
-  // Safe public Stripe / payment gateway configuration endpoint (no secrets exposed)
+  const razorpayReady = paymentProvider !== 'simulator' && isRazorpayConfigured();
+  const stripeReady = !razorpayReady && paymentProvider !== 'simulator' && isStripeConfigured();
+  const activeProvider = razorpayReady ? 'razorpay' : stripeReady ? 'stripe' : 'simulator';
+
+  // Safe public payment gateway configuration endpoint (no secrets exposed)
   if (req.method === 'GET' && pathname === '/api/payments/config') {
-    const stripeReady = isStripeConfigured();
     return sendJson(res, 200, {
-      provider: stripeReady ? 'stripe' : 'simulator',
+      provider: activeProvider,
+      razorpayReady,
+      razorpayKeyId: razorpayReady ? config.razorpayKeyId : null,
       stripeReady,
-      publishableKey: config.stripePublishableKey || null,
+      publishableKey: stripeReady ? config.stripePublishableKey : null,
       currency: 'INR',
       pciMode: 'tokenized',
     });
@@ -146,9 +156,14 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
     }
 
     const paymentMethod = String(body.paymentMethod || body.payMethod || 'upi').toLowerCase();
-    const instrument = validatePaymentInstrument(paymentMethod, body);
-    if (instrument.error) {
-      return sendError(res, 400, instrument.error);
+    const isHostedRazorpayCheckout = Boolean(razorpayReady && body.razorpayCheckout === true);
+    let methodDetail = `Razorpay (${paymentMethod.toUpperCase()})`;
+    if (!isHostedRazorpayCheckout) {
+      const instrument = validatePaymentInstrument(paymentMethod, body);
+      if (instrument.error) {
+        return sendError(res, 400, instrument.error);
+      }
+      methodDetail = instrument.methodDetail;
     }
     if (body.gstin && !validateGstin(body.gstin)) {
       return sendError(res, 400, 'Invalid 15-character GSTIN format.');
@@ -180,6 +195,42 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
       paySchedule,
     });
 
+    if (razorpayReady) {
+      const rzpOrder = await createRazorpayOrder({
+        amountInr: quote.dueNowInr,
+        currency: 'INR',
+        receipt: `ab_${listing.id}_${Date.now()}`,
+        notes: {
+          userId: user.id,
+          listingId: listing.id,
+          nights: String(quote.nights),
+          guests: String(quote.guests),
+          paySchedule,
+        },
+      });
+
+      const intent = await db.createPaymentIntent(user.id, {
+        listingId: listing.id,
+        trustedListing: listing,
+        paymentMethod,
+        methodDetail,
+        paySchedule,
+        gstin: body.gstin ? String(body.gstin).trim().toUpperCase() : null,
+        amountDueNowInr: quote.dueNowInr,
+        remainingBalanceInr: quote.balanceLaterInr,
+        totalInr: quote.totalInr,
+        quote,
+        currency: 'INR',
+        provider: 'razorpay',
+        providerOrderId: rzpOrder.orderId,
+        razorpayKeyId: rzpOrder.keyId,
+        amountPaise: rzpOrder.amountPaise,
+        idempotencyKey: idempotencyKey || undefined,
+      });
+
+      return sendJson(res, 201, { intent });
+    }
+
     const gateway = await createStripePaymentIntent({
       amountInr: quote.dueNowInr,
       currency: 'inr',
@@ -197,7 +248,7 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
       listingId: listing.id,
       trustedListing: listing,
       paymentMethod,
-      methodDetail: instrument.methodDetail,
+      methodDetail,
       paySchedule,
       gstin: body.gstin ? String(body.gstin).trim().toUpperCase() : null,
       amountDueNowInr: quote.dueNowInr,
@@ -269,6 +320,28 @@ export async function handlePaymentRoutes(req, res, pathname, db) {
     }
     if (storedIntent.listingId !== tripPayload.listing.id) {
       return sendError(res, 400, 'Payment intent listing mismatch.');
+    }
+
+    // Verify Razorpay Standard Checkout HMAC-SHA256 signature before confirming booking
+    if (storedIntent.provider === 'razorpay') {
+      const orderId = String(body.razorpayOrderId || '');
+      const paymentId = String(body.razorpayPaymentId || '');
+      const signature = String(body.razorpaySignature || '');
+
+      if (!orderId || !paymentId || !signature) {
+        return sendError(res, 400, 'Razorpay payment authorization details are incomplete.');
+      }
+      if (orderId !== storedIntent.providerOrderId) {
+        return sendError(res, 400, 'Razorpay order ID mismatch.');
+      }
+      const verified = verifyRazorpayPaymentSignature({
+        orderId,
+        paymentId,
+        signature,
+      });
+      if (!verified) {
+        return sendError(res, 400, 'Invalid Razorpay payment signature.');
+      }
     }
 
     // If Stripe live key is active, verify actual PaymentIntent status directly with Stripe API

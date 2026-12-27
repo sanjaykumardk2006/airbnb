@@ -108,6 +108,8 @@ Other helpful root scripts:
 | `STORAGE_MODE` | Storage adapter (`mongodb`, `json`, or `memory`) |
 | `MONGODB_URI` | MongoDB Atlas connection string (`mongodb+srv://...`) |
 | `MONGODB_DB_NAME` | Target MongoDB database name (default `airbnb_india`) |
+| `RAZORPAY_KEY_ID` | Razorpay Key ID (`rzp_test_...`) for Indian UPI / Card / NetBanking Checkout |
+| `RAZORPAY_KEY_SECRET` | Razorpay Key Secret used to create orders and verify HMAC-SHA256 signatures |
 | `STRIPE_PUBLISHABLE_KEY` | Optional Stripe publishable key (`pk_test_...`) |
 | `STRIPE_SECRET_KEY` | Optional Stripe secret key (`sk_test_...`) for live PaymentIntents |
 | `STRIPE_WEBHOOK_SECRET` | Optional Stripe signing secret (`whsec_...`) for webhook verification |
@@ -183,6 +185,6 @@ npm run build
 
 ## 9. Known limitations
 
-- When `STRIPE_SECRET_KEY` is omitted or left at placeholder values in `backend/.env`, checkout runs through the built-in tokenized payment simulator rather than live Stripe charges.
+- When `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (or `STRIPE_SECRET_KEY`) are omitted or left at placeholder values in `backend/.env`, checkout runs through the built-in tokenized payment simulator rather than an external payment gateway.
 - Listing photography relies on external HTTPS URLs (`images.unsplash.com`) and interactive maps load OpenStreetMap raster tiles (`tile.openstreetmap.org`), so internet access is required for media and map tiles.
 - Deployment configs (`frontend/vercel.json`, `frontend/public/_redirects`, `backend/Dockerfile`) are included and verified against production builds; live hosted Vercel/Render URLs can be added at the top of this file once deployed.

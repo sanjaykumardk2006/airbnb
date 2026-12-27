@@ -3,8 +3,10 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
 
+import { verifyRazorpayPaymentSignature } from '../src/utils/razorpay.js';
+
 async function startEphemeralServer() {
-  const { server, db } = createApp({ storageMode: 'memory' });
+  const { server, db } = createApp({ storageMode: 'memory', paymentProvider: 'simulator' });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -190,6 +192,33 @@ test('auth lifecycle, private route protection, host ownership, and end-to-end p
     assert.equal(logoutRes.status, 200);
     const afterLogout = await jsonReq(ctx.baseUrl, '/api/auth/me', { token: tokenA });
     assert.equal(afterLogout.status, 401);
+
+    // Verify Razorpay HMAC signature helper
+    const rzpSecret = `rzp_sec_${runTag}`;
+    const rzpOrderId = `order_${runTag}`;
+    const rzpPaymentId = `pay_${runTag}`;
+    const validSig = crypto
+      .createHmac('sha256', rzpSecret)
+      .update(`${rzpOrderId}|${rzpPaymentId}`)
+      .digest('hex');
+    assert.equal(
+      verifyRazorpayPaymentSignature({
+        orderId: rzpOrderId,
+        paymentId: rzpPaymentId,
+        signature: validSig,
+        keySecret: rzpSecret,
+      }),
+      true
+    );
+    assert.equal(
+      verifyRazorpayPaymentSignature({
+        orderId: rzpOrderId,
+        paymentId: rzpPaymentId,
+        signature: 'tampered_signature',
+        keySecret: rzpSecret,
+      }),
+      false
+    );
   } finally {
     await ctx.close();
   }

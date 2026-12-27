@@ -665,6 +665,8 @@ function AirbnbShell() {
           bookingDraft={bookingDraft}
           currency={currency}
           defaultGstin={budget.defaultGstin}
+          currentUser={currentUser}
+          onOpenAuth={(mode = 'login') => openAuth(mode)}
           onClose={() => setBookingDraft(null)}
           onConfirmBooking={async (newTrip, intentPayload, onGatewayConfirm) => {
             const res = await confirmTrip(newTrip, intentPayload, onGatewayConfirm);

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { bookingsApi, paymentsApi } from '../../api/client';
+import { bookingsApi, getStoredToken, paymentsApi } from '../../api/client';
 import { formatMoney } from '../../utils/currency';
 import { createConfirmationCode, createId } from '../../utils/ids';
+import { openRazorpayCheckout } from '../../utils/razorpayClient';
 import { getStripeClient, isValidLuhn } from '../../utils/stripeClient';
 import { SmartImage } from '../common/SmartImage';
 import { CheckIcon, ChevronLeftIcon, CloseIcon, StarIcon } from '../icons/AirbnbIcons';
@@ -18,6 +19,8 @@ export function CheckoutModal({
   bookingDraft,
   currency,
   defaultGstin = '',
+  currentUser = null,
+  onOpenAuth,
   onClose,
   onConfirmBooking,
 }) {
@@ -39,8 +42,9 @@ export function CheckoutModal({
   const { listing, nights, guests, totalInr, checkIn, checkOut, checkInLabel, checkOutLabel } =
     bookingDraft;
 
+  const useLiveRazorpay = Boolean(gatewayConfig.razorpayReady && gatewayConfig.razorpayKeyId);
   const useLiveStripeElement = Boolean(
-    gatewayConfig.stripeReady && gatewayConfig.publishableKey && payMethod === 'card'
+    !useLiveRazorpay && gatewayConfig.stripeReady && gatewayConfig.publishableKey && payMethod === 'card'
   );
 
   useEffect(() => {
@@ -124,8 +128,13 @@ export function CheckoutModal({
     setError('');
     setSubmitting(true);
     try {
+      if (useLiveRazorpay && !getStoredToken()) {
+        setError('Please sign in first to complete checkout with Razorpay.');
+        setSubmitting(false);
+        return;
+      }
       const cardDigits = cardNum.replace(/[^\d]/g, '');
-      if (payMethod === 'card' && !useLiveStripeElement) {
+      if (payMethod === 'card' && !useLiveStripeElement && !useLiveRazorpay) {
         if (cardDigits.length < 13 || cardDigits.length > 19 || !isValidLuhn(cardDigits)) {
           setError('Please enter a valid 13–19 digit debit/credit card number.');
           setSubmitting(false);
@@ -174,16 +183,45 @@ export function CheckoutModal({
         guests,
         paySchedule: paySchedule === 'part' ? 'split' : 'full',
         paymentMethod: payMethod,
-        upiId: payMethod === 'upi' ? upiId.trim() : undefined,
+        razorpayCheckout: useLiveRazorpay || undefined,
+        upiId: !useLiveRazorpay && payMethod === 'upi' ? upiId.trim() : undefined,
         stripeElement: useLiveStripeElement || undefined,
-        cardLast4: payMethod === 'card' && !useLiveStripeElement ? cardDigits.slice(-4) : undefined,
+        cardLast4:
+          !useLiveRazorpay && payMethod === 'card' && !useLiveStripeElement
+            ? cardDigits.slice(-4)
+            : undefined,
         cardBrand:
-          payMethod === 'card' && !useLiveStripeElement ? detectCardBrand(cardDigits) : undefined,
+          !useLiveRazorpay && payMethod === 'card' && !useLiveStripeElement
+            ? detectCardBrand(cardDigits)
+            : undefined,
         bankName: payMethod === 'netbanking' ? bankName : undefined,
         gstin: gstNumber.trim() || undefined,
       };
 
-      const confirmWithStripe = useLiveStripeElement
+      const confirmWithGateway = useLiveRazorpay
+        ? async (intent) => {
+            if (!intent?.providerOrderId || !intent?.razorpayKeyId) {
+              throw new Error('Razorpay order details missing from server.');
+            }
+            return openRazorpayCheckout({
+              key: intent.razorpayKeyId,
+              orderId: intent.providerOrderId,
+              amountPaise: intent.amountPaise || Math.round(dueNowInr * 100),
+              currency: intent.currency || 'INR',
+              name: 'Airbnb India',
+              description: `${listing.title} · ${nights} night${nights > 1 ? 's' : ''}`,
+              prefill: {
+                name: currentUser?.name || undefined,
+                email: currentUser?.email || undefined,
+                contact: currentUser?.phone || undefined,
+              },
+              notes: {
+                listingId: listing.id,
+                confirmationCode: tripPayload.confirmationCode,
+              },
+            });
+          }
+        : useLiveStripeElement
         ? async (intent) => {
             if (!intent?.clientSecret) {
               throw new Error('Stripe client secret missing from server.');
@@ -199,10 +237,11 @@ export function CheckoutModal({
             if (res.paymentIntent?.status !== 'succeeded') {
               throw new Error(`Unexpected payment status: ${res.paymentIntent?.status}`);
             }
+            return {};
           }
         : null;
 
-      await onConfirmBooking(tripPayload, intentPayload, confirmWithStripe);
+      await onConfirmBooking(tripPayload, intentPayload, confirmWithGateway);
       setIsConfirmed(true);
     } catch (err) {
       setError(err.message || 'Unable to complete booking. Please review your details.');
@@ -324,59 +363,86 @@ export function CheckoutModal({
                   ))}
                 </div>
 
-                {payMethod === 'upi' && (
-                  <div className="ab-pay-field">
-                    <label htmlFor="ab-upi">Enter your UPI ID</label>
-                    <input
-                      id="ab-upi"
-                      type="text"
-                      placeholder="name@okhdfcbank"
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      required
-                    />
-                  </div>
-                )}
-
-                {payMethod === 'card' && (
-                  <div className="ab-pay-field">
-                    <label htmlFor="ab-card">
-                      {useLiveStripeElement ? 'Card details (Stripe PCI-DSS Element)' : 'Card number'}
-                    </label>
-                    {useLiveStripeElement ? (
-                      <div
-                        ref={cardMountRef}
-                        style={{
-                          padding: '12px 14px',
-                          border: '1px solid var(--border-medium)',
-                          borderRadius: 8,
-                          background: '#ffffff',
-                        }}
-                      />
-                    ) : (
-                      <input
-                        id="ab-card"
-                        type="text"
-                        placeholder="4532 •••• •••• 1290"
-                        value={cardNum}
-                        onChange={(e) => setCardNum(e.target.value)}
-                        required
-                      />
+                {useLiveRazorpay ? (
+                  <div className="ab-api-status-banner" style={{ marginTop: 12 }}>
+                    <span>
+                      {getStoredToken()
+                        ? 'Razorpay Checkout will open (UPI, Cards & NetBanking in INR Test Mode).'
+                        : 'Sign in required to authorize payment via Razorpay Checkout.'}
+                    </span>
+                    {!getStoredToken() && onOpenAuth && (
+                      <button
+                        type="button"
+                        className="ab-api-retry-btn"
+                        onClick={() => onOpenAuth('login')}
+                      >
+                        Log in
+                      </button>
                     )}
                   </div>
-                )}
+                ) : (
+                  <>
+                    {payMethod === 'upi' && (
+                      <div className="ab-pay-field">
+                        <label htmlFor="ab-upi">Enter your UPI ID</label>
+                        <input
+                          id="ab-upi"
+                          type="text"
+                          placeholder="name@okhdfcbank"
+                          value={upiId}
+                          onChange={(e) => setUpiId(e.target.value)}
+                          required
+                        />
+                      </div>
+                    )}
 
-                {payMethod === 'netbanking' && (
-                  <div className="ab-pay-field">
-                    <label htmlFor="ab-bank">Select bank</label>
-                    <select id="ab-bank" value={bankName} onChange={(e) => setBankName(e.target.value)}>
-                      <option>HDFC Bank</option>
-                      <option>ICICI Bank</option>
-                      <option>State Bank of India</option>
-                      <option>Axis Bank</option>
-                      <option>Kotak Mahindra Bank</option>
-                    </select>
-                  </div>
+                    {payMethod === 'card' && (
+                      <div className="ab-pay-field">
+                        <label htmlFor="ab-card">
+                          {useLiveStripeElement
+                            ? 'Card details (Stripe PCI-DSS Element)'
+                            : 'Card number'}
+                        </label>
+                        {useLiveStripeElement ? (
+                          <div
+                            ref={cardMountRef}
+                            style={{
+                              padding: '12px 14px',
+                              border: '1px solid var(--border-medium)',
+                              borderRadius: 8,
+                              background: '#ffffff',
+                            }}
+                          />
+                        ) : (
+                          <input
+                            id="ab-card"
+                            type="text"
+                            placeholder="4532 •••• •••• 1290"
+                            value={cardNum}
+                            onChange={(e) => setCardNum(e.target.value)}
+                            required
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {payMethod === 'netbanking' && (
+                      <div className="ab-pay-field">
+                        <label htmlFor="ab-bank">Select bank</label>
+                        <select
+                          id="ab-bank"
+                          value={bankName}
+                          onChange={(e) => setBankName(e.target.value)}
+                        >
+                          <option>HDFC Bank</option>
+                          <option>ICICI Bank</option>
+                          <option>State Bank of India</option>
+                          <option>Axis Bank</option>
+                          <option>Kotak Mahindra Bank</option>
+                        </select>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <div className="ab-pay-field" style={{ marginTop: 14 }}>
@@ -397,7 +463,13 @@ export function CheckoutModal({
                   Follow the house rules and treat your Host&apos;s home like your own.
                 </p>
                 <p className="ab-filter-sub" style={{ margin: '8px 0 0', fontSize: 12 }}>
-                  🔒 {gatewayConfig.stripeReady ? 'Stripe Payments Live (PCI-DSS)' : 'Stripe-Ready Tokenized Checkout'} · Server-verified INR pricing
+                  🔒{' '}
+                  {useLiveRazorpay
+                    ? 'Razorpay Checkout Active (INR Test Mode)'
+                    : gatewayConfig.stripeReady
+                    ? 'Stripe Payments Live (PCI-DSS)'
+                    : 'Tokenized Checkout'}{' '}
+                  · Server-verified INR pricing
                 </p>
               </div>
 

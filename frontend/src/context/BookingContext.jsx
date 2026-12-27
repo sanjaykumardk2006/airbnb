@@ -134,10 +134,20 @@ export function BookingProvider({ children }) {
       if (intentPayload) {
         const idempKey = `idem_${trip.id}`;
         const { intent } = await paymentsApi.createIntent(intentPayload, idempKey);
-        if (typeof onGatewayConfirm === 'function' && intent?.provider === 'stripe') {
-          await onGatewayConfirm(intent);
+        let gatewayConfirmData = {};
+        if (
+          typeof onGatewayConfirm === 'function' &&
+          (intent?.provider === 'stripe' || intent?.provider === 'razorpay')
+        ) {
+          const confirmed = await onGatewayConfirm(intent);
+          if (confirmed && typeof confirmed === 'object') {
+            gatewayConfirmData = confirmed;
+          }
         }
-        res = await paymentsApi.confirm({ intentId: intent.id, trip }, idempKey);
+        res = await paymentsApi.confirm(
+          { intentId: intent.id, trip, ...gatewayConfirmData },
+          idempKey
+        );
       } else {
         res = await userApi.addTrip(trip);
       }
