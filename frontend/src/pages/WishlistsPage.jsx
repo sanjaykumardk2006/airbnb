@@ -29,6 +29,7 @@ export function WishlistsPage({
     e.preventDefault();
     if (!newName.trim()) return;
     const col = onCreateCollection(newName.trim());
+    if (!col) return;
     setNewName('');
     setCreating(false);
     setSelectedCollectionId(col.id);

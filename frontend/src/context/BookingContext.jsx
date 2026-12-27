@@ -23,17 +23,25 @@ const DEFAULT_BUDGET = {
 };
 
 export function BookingProvider({ children }) {
-  const [savedIds, setSavedIds] = useState(() => readStorage('ab_wishlist', []));
+  const [savedIds, setSavedIds] = useState(() =>
+    getStoredToken() ? readStorage('ab_wishlist', []) : []
+  );
   const [collections, setCollections] = useState(() =>
-    readStorage('ab_wishlist_collections', DEFAULT_COLLECTIONS)
+    getStoredToken() ? readStorage('ab_wishlist_collections', DEFAULT_COLLECTIONS) : []
   );
-  const [trips, setTrips] = useState(() => readStorage('ab_trips', []));
-  const [messagesByHost, setMessagesByHost] = useState(() => readStorage('ab_messages', {}));
+  const [trips, setTrips] = useState(() => (getStoredToken() ? readStorage('ab_trips', []) : []));
+  const [messagesByHost, setMessagesByHost] = useState(() =>
+    getStoredToken() ? readStorage('ab_messages', {}) : {}
+  );
   const [notifications, setNotifications] = useState(() =>
-    readStorage('ab_notifications', DEFAULT_NOTIFICATIONS)
+    getStoredToken() ? readStorage('ab_notifications', DEFAULT_NOTIFICATIONS) : []
   );
-  const [budget, setBudget] = useState(() => readStorage('ab_budget', DEFAULT_BUDGET));
-  const [payments, setPayments] = useState(() => readStorage('ab_payments', []));
+  const [budget, setBudget] = useState(() =>
+    getStoredToken() ? readStorage('ab_budget', DEFAULT_BUDGET) : DEFAULT_BUDGET
+  );
+  const [payments, setPayments] = useState(() =>
+    getStoredToken() ? readStorage('ab_payments', []) : []
+  );
 
   useEffect(() => {
     try {
@@ -61,15 +69,17 @@ export function BookingProvider({ children }) {
   }, []);
 
   const toggleSave = useCallback((id, onFeedback) => {
+    if (!getStoredToken()) {
+      onFeedback?.('Please log in to save places to your wishlist');
+      return;
+    }
     setSavedIds((prev) => {
       const exists = prev.includes(id);
       const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
       if (onFeedback) {
         onFeedback(exists ? 'Removed from Wishlists' : 'Saved to Wishlists');
       }
-      if (getStoredToken()) {
-        userApi.saveWishlist(next).catch(() => {});
-      }
+      userApi.saveWishlist(next).catch(() => {});
       if (exists) {
         setCollections((cols) =>
           cols.map((c) => ({
@@ -83,11 +93,10 @@ export function BookingProvider({ children }) {
   }, []);
 
   const saveToCollection = useCallback((collectionId, listingId) => {
+    if (!getStoredToken()) return;
     setSavedIds((prev) => {
       const next = prev.includes(listingId) ? prev : [...prev, listingId];
-      if (getStoredToken()) {
-        userApi.saveWishlist(next).catch(() => {});
-      }
+      userApi.saveWishlist(next).catch(() => {});
       return next;
     });
     setCollections((prev) => {
@@ -96,14 +105,13 @@ export function BookingProvider({ children }) {
           ? { ...c, listingIds: [...c.listingIds, listingId] }
           : c
       );
-      if (getStoredToken()) {
-        userApi.saveCollections(nextCols).catch(() => {});
-      }
+      userApi.saveCollections(nextCols).catch(() => {});
       return nextCols;
     });
   }, []);
 
   const createCollection = useCallback((name, initialListingId = null) => {
+    if (!getStoredToken()) return null;
     const col = {
       id: createId('col'),
       name: name.trim(),
@@ -111,17 +119,13 @@ export function BookingProvider({ children }) {
     };
     setCollections((prev) => {
       const nextCols = [col, ...prev];
-      if (getStoredToken()) {
-        userApi.saveCollections(nextCols).catch(() => {});
-      }
+      userApi.saveCollections(nextCols).catch(() => {});
       return nextCols;
     });
     if (initialListingId) {
       setSavedIds((prev) => {
         const next = prev.includes(initialListingId) ? prev : [...prev, initialListingId];
-        if (getStoredToken()) {
-          userApi.saveWishlist(next).catch(() => {});
-        }
+        userApi.saveWishlist(next).catch(() => {});
         return next;
       });
     }
@@ -129,109 +133,46 @@ export function BookingProvider({ children }) {
   }, []);
 
   const confirmTrip = useCallback(async (trip, intentPayload = null, onGatewayConfirm = null) => {
-    if (getStoredToken()) {
-      let res;
-      if (intentPayload) {
-        const idempKey = `idem_${trip.id}`;
-        const { intent } = await paymentsApi.createIntent(intentPayload, idempKey);
-        let gatewayConfirmData = {};
-        if (
-          typeof onGatewayConfirm === 'function' &&
-          (intent?.provider === 'stripe' || intent?.provider === 'razorpay')
-        ) {
-          const confirmed = await onGatewayConfirm(intent);
-          if (confirmed && typeof confirmed === 'object') {
-            gatewayConfirmData = confirmed;
-          }
-        }
-        res = await paymentsApi.confirm(
-          { intentId: intent.id, trip, ...gatewayConfirmData },
-          idempKey
-        );
-      } else {
-        res = await userApi.addTrip(trip);
-      }
-      if (Array.isArray(res.trips)) setTrips(res.trips);
-      else setTrips((prev) => [trip, ...prev]);
-      if (Array.isArray(res.notifications)) setNotifications(res.notifications);
-      if (Array.isArray(res.payments)) setPayments(res.payments);
-      return res;
+    if (!getStoredToken()) {
+      throw new Error('Please log in to complete a booking or payment transaction.');
     }
-
-    setTrips((prev) => [trip, ...prev]);
-    setPayments((prev) => [
-      {
-        id: createId('txn'),
-        tripId: trip.id,
-        confirmationCode: trip.confirmationCode,
-        listingTitle: trip.listing?.title || 'Stay',
-        type: 'charge',
-        method: trip.payMethod || 'upi',
-        amountInr: trip.paidNowInr ?? trip.totalInr,
-        status: 'succeeded',
-        createdAt: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
-    setNotifications((prev) => [
-      {
-        id: createId('ntf'),
-        type: 'booking',
-        title: `Booking confirmed · ${trip.confirmationCode}`,
-        body: `${trip.listing.title} in ${trip.listing.city} (${trip.nights} night${
-          trip.nights > 1 ? 's' : ''
-        }) is confirmed.`,
-        read: false,
-        createdAt: new Date().toISOString(),
-        targetPage: 'trips',
-      },
-      ...prev,
-    ]);
-    return { trips: [trip] };
+    let res;
+    if (intentPayload) {
+      const idempKey = `idem_${trip.id}`;
+      const { intent } = await paymentsApi.createIntent(intentPayload, idempKey);
+      let gatewayConfirmData = {};
+      if (
+        typeof onGatewayConfirm === 'function' &&
+        (intent?.provider === 'stripe' || intent?.provider === 'razorpay')
+      ) {
+        const confirmed = await onGatewayConfirm(intent);
+        if (confirmed && typeof confirmed === 'object') {
+          gatewayConfirmData = confirmed;
+        }
+      }
+      res = await paymentsApi.confirm(
+        { intentId: intent.id, trip, ...gatewayConfirmData },
+        idempKey
+      );
+    } else {
+      res = await userApi.addTrip(trip);
+    }
+    if (Array.isArray(res.trips)) setTrips(res.trips);
+    else setTrips((prev) => [trip, ...prev]);
+    if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+    if (Array.isArray(res.payments)) setPayments(res.payments);
+    return res;
   }, []);
 
   const settleTripBalance = useCallback(async (tripId, paymentDetails = {}) => {
-    if (getStoredToken()) {
-      const res = await paymentsApi.settleBalance(tripId, paymentDetails);
-      if (Array.isArray(res.trips)) setTrips(res.trips);
-      if (Array.isArray(res.notifications)) setNotifications(res.notifications);
-      if (Array.isArray(res.payments)) setPayments(res.payments);
-      return res;
+    if (!getStoredToken()) {
+      throw new Error('Please log in to settle your remaining balance.');
     }
-
-    let settled = null;
-    setTrips((prev) =>
-      prev.map((t) => {
-        if (t.id === tripId) {
-          settled = {
-            ...t,
-            paidNowInr: t.totalInr,
-            remainingBalanceInr: 0,
-            paymentStatus: 'paid',
-          };
-          return settled;
-        }
-        return t;
-      })
-    );
-    if (settled) {
-      const balanceAmt = Math.max(0, (settled.totalInr || 0) - (settled.paidNowInr || 0));
-      setPayments((prev) => [
-        {
-          id: createId('txn'),
-          tripId,
-          confirmationCode: settled.confirmationCode,
-          listingTitle: settled.listing?.title || 'Stay',
-          type: 'balance_settlement',
-          method: paymentDetails.paymentMethod || 'upi',
-          amountInr: balanceAmt || settled.totalInr,
-          status: 'succeeded',
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-    }
-    return { trip: settled };
+    const res = await paymentsApi.settleBalance(tripId, paymentDetails);
+    if (Array.isArray(res.trips)) setTrips(res.trips);
+    if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+    if (Array.isArray(res.payments)) setPayments(res.payments);
+    return res;
   }, []);
 
   const cancelTrip = useCallback((tripId) => {

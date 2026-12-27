@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { listingsApi } from './api/client';
+import { getStoredToken, listingsApi } from './api/client';
 import {
   ALL_LISTINGS,
   EXPERIENCE_SECTIONS,
@@ -166,6 +166,7 @@ function AirbnbShell() {
   const [wishlistTarget, setWishlistTarget] = useState(null);
   const [activeModal, setActiveModal] = useState(null); // 'filters' | 'language' | 'host' | 'messages' | 'notifications' | 'account' | 'help'
   const [activeThreadId, setActiveThreadId] = useState(null);
+  const [pendingAuthAction, setPendingAuthAction] = useState(null);
   const [toast, setToast] = useState(null);
 
   const loadCatalog = useCallback(async () => {
@@ -246,6 +247,28 @@ function AirbnbShell() {
     setToast(message);
     window.clearTimeout(window.__abToastTimer);
     window.__abToastTimer = window.setTimeout(() => setToast(null), 3200);
+  }
+
+  function ensureAuthenticated(message, nextAction = null) {
+    if (currentUser && getStoredToken()) return true;
+    setPendingAuthAction(nextAction);
+    openAuth('login');
+    showToast(message);
+    return false;
+  }
+
+  function handleToggleSave(id) {
+    if (!ensureAuthenticated('Please log in to save places to your wishlist', { type: 'save', id })) {
+      return;
+    }
+    toggleSave(id, showToast);
+  }
+
+  function handleOpenWishlistPicker(item) {
+    if (!ensureAuthenticated('Please log in to organize wishlists', { type: 'wishlist', item })) {
+      return;
+    }
+    setWishlistTarget(item);
   }
 
   const pillarPool = useMemo(() => {
@@ -376,6 +399,7 @@ function AirbnbShell() {
   }
 
   function handleMessageHost(listing) {
+    if (!ensureAuthenticated('Please log in to message the host')) return;
     const threadId = `thread-${listing.id}`;
     if (!messagesByHost[threadId]) {
       sendMessageToHost(
@@ -486,14 +510,15 @@ function AirbnbShell() {
             savedIds={savedIds}
             collections={collections}
             currency={currency}
-            onToggleSave={(id) => toggleSave(id, showToast)}
+            onToggleSave={handleToggleSave}
             onSelectListing={setSelectedListing}
             onCreateCollection={(name) => {
+              if (!ensureAuthenticated('Please log in to create a wishlist')) return null;
               const col = createCollection(name);
               showToast(`Created wishlist “${col.name}”`);
               return col;
             }}
-            onOpenWishlistPicker={(item) => setWishlistTarget(item)}
+            onOpenWishlistPicker={handleOpenWishlistPicker}
             onBackExplore={resetToHome}
           />
         ) : activePage === 'trips' ? (
@@ -503,10 +528,16 @@ function AirbnbShell() {
             onSelectListing={setSelectedListing}
             onMessageHost={handleMessageHost}
             onCancelTrip={(tripId) => {
+              if (!ensureAuthenticated('Please log in to manage your trips')) return;
               cancelTrip(tripId);
               showToast('Reservation cancelled — refund initiated');
             }}
-            onSettleBalance={settleTripBalance}
+            onSettleBalance={(tripId, details) => {
+              if (!ensureAuthenticated('Please log in to complete payment')) {
+                return Promise.reject(new Error('Login required'));
+              }
+              return settleTripBalance(tripId, details);
+            }}
             onBackExplore={resetToHome}
             onShowToast={showToast}
           />
@@ -516,8 +547,16 @@ function AirbnbShell() {
             payments={payments}
             budget={budget}
             currency={currency}
-            onUpdateBudget={updateBudget}
-            onSettleBalance={settleTripBalance}
+            onUpdateBudget={(nextBudget) => {
+              if (!ensureAuthenticated('Please log in to save budget settings')) return;
+              updateBudget(nextBudget);
+            }}
+            onSettleBalance={(tripId, details) => {
+              if (!ensureAuthenticated('Please log in to complete payment')) {
+                return Promise.reject(new Error('Login required'));
+              }
+              return settleTripBalance(tripId, details);
+            }}
             onBackExplore={resetToHome}
             onOpenTrips={() => {
               setActivePage('trips');
@@ -537,7 +576,7 @@ function AirbnbShell() {
             filters={filters}
             currency={currency}
             savedIds={savedIds}
-            onToggleSave={(id) => toggleSave(id, showToast)}
+            onToggleSave={handleToggleSave}
             onSelectListing={setSelectedListing}
             onClearDestination={() => {
               setSearchState((prev) => ({ ...prev, where: '' }));
@@ -560,7 +599,7 @@ function AirbnbShell() {
             items={pillarPool}
             currency={currency}
             savedIds={savedIds}
-            onToggleSave={(id) => toggleSave(id, showToast)}
+            onToggleSave={handleToggleSave}
             onSelectListing={setSelectedListing}
             onViewSection={handleViewSection}
             onExploreAll={() => {
@@ -646,10 +685,13 @@ function AirbnbShell() {
           onOpenAuth={(mode = 'login') => openAuth(mode)}
           onListingUpdated={handleListingUpdated}
           isSaved={savedIds.includes(selectedListing.id)}
-          onToggleSave={(id) => toggleSave(id, showToast)}
-          onOpenWishlistPicker={(item) => setWishlistTarget(item)}
+          onToggleSave={handleToggleSave}
+          onOpenWishlistPicker={handleOpenWishlistPicker}
           onClose={() => setSelectedListing(null)}
           onProceedToReserve={(draft) => {
+            if (!ensureAuthenticated('Please log in to complete your booking & payment', { type: 'reserve', draft })) {
+              return;
+            }
             setSelectedListing(null);
             setBookingDraft(draft);
           }}
@@ -695,10 +737,25 @@ function AirbnbShell() {
       {authModalMode && (
         <AuthModal
           initialMode={authModalMode}
-          onClose={closeAuth}
+          onClose={() => {
+            setPendingAuthAction(null);
+            closeAuth();
+          }}
           onAuthSuccess={(res) => {
             handleAuthSuccess(res);
             showToast(`Welcome, ${res.user.name}`);
+            if (pendingAuthAction) {
+              const action = pendingAuthAction;
+              setPendingAuthAction(null);
+              if (action.type === 'reserve' && action.draft) {
+                setSelectedListing(null);
+                setBookingDraft(action.draft);
+              } else if (action.type === 'save' && action.id) {
+                toggleSave(action.id, showToast);
+              } else if (action.type === 'wishlist' && action.item) {
+                setWishlistTarget(action.item);
+              }
+            }
           }}
         />
       )}

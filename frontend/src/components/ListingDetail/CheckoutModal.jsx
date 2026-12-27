@@ -128,8 +128,9 @@ export function CheckoutModal({
     setError('');
     setSubmitting(true);
     try {
-      if (useLiveRazorpay && !getStoredToken()) {
-        setError('Please sign in first to complete checkout with Razorpay.');
+      if (!getStoredToken()) {
+        setError('Please log in first to complete your booking and payment.');
+        if (onOpenAuth) onOpenAuth('login');
         setSubmitting(false);
         return;
       }
