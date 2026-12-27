@@ -64,13 +64,17 @@ export function CostManagerPage({
   const isOver = remainingBudget < 0;
   const isNear = !isOver && usedPct >= (budget.alertThresholdPct || 85);
 
-  function saveBudgetSettings(e) {
+  async function saveBudgetSettings(e) {
     e.preventDefault();
-    onUpdateBudget({
-      limitInr: Math.max(1000, Number(limitDraft) || 45000),
-      defaultGstin: gstinDraft.trim().toUpperCase(),
-    });
-    onShowToast('Travel budget & GST preferences saved');
+    try {
+      await onUpdateBudget({
+        limitInr: Math.max(1000, Number(limitDraft) || 45000),
+        defaultGstin: gstinDraft.trim().toUpperCase(),
+      });
+      onShowToast('Travel budget & GST preferences saved');
+    } catch (err) {
+      onShowToast(err.message || 'Please log in to save travel budget settings');
+    }
   }
 
   async function copyReceipt(trip) {

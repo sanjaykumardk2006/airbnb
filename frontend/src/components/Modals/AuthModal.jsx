@@ -26,6 +26,22 @@ export function AuthModal({ initialMode = 'login', onClose, onAuthSuccess }) {
     e.preventDefault();
     setError('');
 
+    if (channel === 'email') {
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail || !trimmedEmail.includes('@')) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+    } else if (phone.replace(/[^\d]/g, '').length < 10) {
+      setError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (authTab === 'login' && !password) {
+      setError('Please enter your password.');
+      return;
+    }
+
     if (authTab === 'signup') {
       if (name.trim().length < 2) {
         setError('Please enter your full name (at least 2 characters).');

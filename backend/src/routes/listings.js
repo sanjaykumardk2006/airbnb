@@ -11,7 +11,7 @@ import {
   SERVICE_SECTIONS,
 } from '../data/catalog.js';
 import { FOOTER_INSPIRATION_TABS, SUGGESTED_DESTINATIONS } from '../data/destinations.js';
-import { optionalAuth, requireAuth } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import { readJsonBody, safeDecodeParam, sendError, sendJson } from '../utils/http.js';
 import { escapeRegExp, parseOptionalNumber } from '../utils/validate.js';
 
@@ -237,6 +237,9 @@ export async function handleListingRoutes(req, res, url, db) {
 
   const reportMatch = pathname.match(/^\/api\/listings\/([^/]+)\/report$/);
   if (req.method === 'POST' && reportMatch) {
+    const user = await requireAuth(req, res, db);
+    if (!user) return true;
+
     const listingId = safeDecodeParam(reportMatch[1]);
     const customListings = await db.getCustomListings();
     const target = [...customListings, ...ALL_LISTINGS].find((x) => x.id === listingId);
@@ -244,7 +247,6 @@ export async function handleListingRoutes(req, res, url, db) {
       return sendError(res, 404, 'Listing not found.');
     }
 
-    const user = await optionalAuth(req, db);
     const body = await readJsonBody(req);
     const reason = String(body.reason || '').trim();
     const details = String(body.details || '').trim();
@@ -256,7 +258,7 @@ export async function handleListingRoutes(req, res, url, db) {
       listingId,
       reason,
       details,
-      reporterId: user?.id || null,
+      reporterId: user.id,
     });
     return sendJson(res, 201, { report });
   }

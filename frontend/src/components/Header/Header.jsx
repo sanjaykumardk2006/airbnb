@@ -297,63 +297,67 @@ export function Header({
                         <div className="ab-dropdown-divider" />
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="ab-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenSaved();
-                      }}
-                    >
-                      <span>Wishlists</span>
-                      {wishlistCount > 0 && <span className="ab-count-pill">{wishlistCount}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      className="ab-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenTrips();
-                      }}
-                    >
-                      <span>Trips</span>
-                      {tripsCount > 0 && <span className="ab-count-pill">{tripsCount}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      className="ab-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenMessages();
-                      }}
-                    >
-                      <span>Messages</span>
-                      {messagesCount > 0 && <span className="ab-count-pill">{messagesCount}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      className="ab-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenNotifications();
-                      }}
-                    >
-                      <span>Notifications</span>
-                      {unreadNotificationsCount > 0 && (
-                        <span className="ab-count-pill">{unreadNotificationsCount}</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="ab-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenCostManager();
-                      }}
-                    >
-                      <span>Cost &amp; budget</span>
-                    </button>
-                    <div className="ab-dropdown-divider" />
+                    {currentUser && (
+                      <>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenSaved();
+                          }}
+                        >
+                          <span>Wishlists</span>
+                          {wishlistCount > 0 && <span className="ab-count-pill">{wishlistCount}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenTrips();
+                          }}
+                        >
+                          <span>Trips</span>
+                          {tripsCount > 0 && <span className="ab-count-pill">{tripsCount}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenMessages();
+                          }}
+                        >
+                          <span>Messages</span>
+                          {messagesCount > 0 && <span className="ab-count-pill">{messagesCount}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenNotifications();
+                          }}
+                        >
+                          <span>Notifications</span>
+                          {unreadNotificationsCount > 0 && (
+                            <span className="ab-count-pill">{unreadNotificationsCount}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="ab-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOpenCostManager();
+                          }}
+                        >
+                          <span>Cost &amp; budget</span>
+                        </button>
+                        <div className="ab-dropdown-divider" />
+                      </>
+                    )}
                     <button
                       type="button"
                       className="ab-dropdown-item"

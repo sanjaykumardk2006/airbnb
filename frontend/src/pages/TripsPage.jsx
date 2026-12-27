@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { getStoredToken, userApi } from '../api/client';
 import { formatMoney } from '../utils/currency';
 import { SmartImage } from '../components/common/SmartImage';
@@ -12,6 +13,7 @@ export function TripsPage({
   onBackExplore,
   onShowToast,
 }) {
+  const [confirmCancelId, setConfirmCancelId] = useState(null);
   async function handleCopyInvoice(trip) {
     if (getStoredToken()) {
       try {
@@ -88,8 +90,13 @@ export function TripsPage({
                     {trip.checkInLabel && trip.checkOutLabel
                       ? `${trip.checkInLabel} – ${trip.checkOutLabel}`
                       : trip.listing.dateLabel}{' '}
-                    · {trip.nights} night{trip.nights > 1 ? 's' : ''} · {trip.guests} guest
-                    {trip.guests > 1 ? 's' : ''}
+                    ·{' '}
+                    {trip.listing?.pillar === 'homes'
+                      ? `${trip.nights} night${trip.nights > 1 ? 's' : ''}`
+                      : `${trip.guests} ${trip.listing?.priceUnit || 'guest'}${
+                          trip.guests > 1 ? 's' : ''
+                        }`}{' '}
+                    · {trip.guests} guest{trip.guests > 1 ? 's' : ''}
                   </p>
 
                   <div className="ab-trip-total tabular-nums">
@@ -148,15 +155,37 @@ export function TripsPage({
                           Pay balance
                         </button>
                       )}
-                    {!isCancelled && (
-                      <button
-                        type="button"
-                        className="ab-reset-link"
-                        onClick={() => onCancelTrip(trip.id)}
-                      >
-                        Cancel reservation
-                      </button>
-                    )}
+                    {!isCancelled &&
+                      (confirmCancelId === trip.id ? (
+                        <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className="ab-btn-dark"
+                            style={{ padding: '6px 12px', fontSize: 12 }}
+                            onClick={() => {
+                              setConfirmCancelId(null);
+                              onCancelTrip(trip.id);
+                            }}
+                          >
+                            Confirm cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="ab-reset-link"
+                            onClick={() => setConfirmCancelId(null)}
+                          >
+                            Keep
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ab-reset-link"
+                          onClick={() => setConfirmCancelId(trip.id)}
+                        >
+                          Cancel reservation
+                        </button>
+                      ))}
                   </div>
                 </div>
               </div>

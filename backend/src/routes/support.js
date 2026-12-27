@@ -58,6 +58,9 @@ export async function handleSupportRoutes(req, res, pathname, db) {
     if (description.length < 10) {
       return sendError(res, 400, 'Please describe your issue in at least 10 characters.');
     }
+    if (!user && !validateEmail(contactEmail)) {
+      return sendError(res, 400, 'Please provide a valid contact email address.');
+    }
     if (contactEmail && !validateEmail(contactEmail)) {
       return sendError(res, 400, 'Please provide a valid contact email address.');
     }

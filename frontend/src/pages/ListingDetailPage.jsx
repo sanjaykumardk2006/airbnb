@@ -24,7 +24,6 @@ import { ThingsToKnow } from '../components/ListingDetail/ThingsToKnow';
 import { ShareModal } from '../components/ListingDetail/ShareModal';
 import { ReportListingModal } from '../components/ListingDetail/ReportListingModal';
 import { ReviewSummaryModal } from '../components/ListingDetail/ReviewSummaryModal';
-import { useBooking } from '../context/contextObjects';
 
 const AMENITY_LABELS = {
   wifi: 'Fast Wi-Fi (200+ Mbps)',
@@ -89,7 +88,6 @@ export function ListingDetailPage({
   const [guestCount, setGuestCount] = useState(
     Math.min(listing.guests || 2, Math.max(1, initialGuests || 2))
   );
-  const { saveToCollection, collections } = useBooking();
 
   function toIsoYmd(d) {
     if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
@@ -331,22 +329,17 @@ export function ListingDetailPage({
                   type="button"
                   className="ab-btn-dark ab-btn-small"
                   onClick={() => {
-                    if (getStoredToken()) {
-                      const colId = `col-${listing.city.split(' ').join('-').toLowerCase()}-${listing.id.slice(0, 4)}`;
-                      const alreadySaved = collections.some((c) => c.listingIds.includes(listing.id));
-                      if (!alreadySaved) {
-                        saveToCollection(colId, listing.id);
-                        onShowToast('Saved to collection!');
-                      } else {
-                        onShowToast('Already in collection!');
-                      }
+                    if (currentUser && getStoredToken()) {
+                      if (isSaved) onToggleSave(listing.id);
+                      else onOpenWishlistPicker(listing);
                     } else {
                       onOpenAuth('login');
+                      onShowToast?.('Please log in to save places to your wishlist');
                     }
                   }}
                   style={{ marginLeft: 12, fontSize: 12 }}
                 >
-                  {getStoredToken() ? (collections.some((c) => c.listingIds.includes(listing.id)) ? 'Saved' : 'Save') : 'Login to save'}
+                  {currentUser && getStoredToken() ? (isSaved ? 'Saved' : 'Save') : 'Login to save'}
                 </button>
               </div>
 
@@ -370,8 +363,8 @@ export function ListingDetailPage({
                 <div className="ab-highlight-item">
                   <AmenityIcon name="calendar" size={24} />
                   <div>
-                    <strong>Free cancellation before 10 Dec</strong>
-                    <p>Get a full refund if you change your plans.</p>
+                    <strong>Free cancellation up to 24h before check-in</strong>
+                    <p>Get a full refund if you change your plans early.</p>
                   </div>
                 </div>
               </div>
@@ -519,7 +512,17 @@ export function ListingDetailPage({
 
               <MeetYourHost listing={listing} onMessageHost={onMessageHost} />
 
-              <ThingsToKnow listing={listing} onOpenReport={() => setShowReport(true)} />
+              <ThingsToKnow
+                listing={listing}
+                onOpenReport={() => {
+                  if (!currentUser || !getStoredToken()) {
+                    onOpenAuth('login');
+                    onShowToast?.('Please log in to report a listing');
+                    return;
+                  }
+                  setShowReport(true);
+                }}
+              />
             </div>
 
             {/* Right Sticky Reservation Box */}

@@ -399,7 +399,7 @@ function AirbnbShell() {
   }
 
   function handleMessageHost(listing) {
-    if (!ensureAuthenticated('Please log in to message the host')) return;
+    if (!ensureAuthenticated('Please log in to message the host', { type: 'message', listing })) return;
     const threadId = `thread-${listing.id}`;
     if (!messagesByHost[threadId]) {
       sendMessageToHost(
@@ -469,25 +469,54 @@ function AirbnbShell() {
         onLogout={() => {
           logout();
           resetSession();
+          setPendingAuthAction(null);
+          setActiveModal(null);
+          if (activePage === 'wishlists' || activePage === 'trips' || activePage === 'cost') {
+            setActivePage('discovery');
+          }
           showToast('Logged out successfully');
         }}
         onOpenHost={() => setActiveModal('host')}
         onOpenLanguage={() => setActiveModal('language')}
         onOpenSaved={() => {
+          if (!ensureAuthenticated('Please log in to view your wishlists', { type: 'page', page: 'wishlists' })) {
+            return;
+          }
           setActivePage('wishlists');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenTrips={() => {
+          if (!ensureAuthenticated('Please log in to view your trips', { type: 'page', page: 'trips' })) {
+            return;
+          }
           setActivePage('trips');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onOpenMessages={() => setActiveModal('messages')}
-        onOpenNotifications={() => setActiveModal('notifications')}
+        onOpenMessages={() => {
+          if (!ensureAuthenticated('Please log in to view messages', { type: 'modal', modal: 'messages' })) {
+            return;
+          }
+          setActiveModal('messages');
+        }}
+        onOpenNotifications={() => {
+          if (!ensureAuthenticated('Please log in to view notifications', { type: 'modal', modal: 'notifications' })) {
+            return;
+          }
+          setActiveModal('notifications');
+        }}
         onOpenCostManager={() => {
+          if (!ensureAuthenticated('Please log in to view cost & budget management', { type: 'page', page: 'cost' })) {
+            return;
+          }
           setActivePage('cost');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onOpenAccountSettings={() => setActiveModal('account')}
+        onOpenAccountSettings={() => {
+          if (!ensureAuthenticated('Please log in to manage account settings', { type: 'modal', modal: 'account' })) {
+            return;
+          }
+          setActiveModal('account');
+        }}
         onOpenHelp={() => setActiveModal('help')}
       />
 
@@ -504,7 +533,37 @@ function AirbnbShell() {
       )}
 
       <main>
-        {activePage === 'wishlists' ? (
+        {(activePage === 'wishlists' || activePage === 'trips' || activePage === 'cost') &&
+        (!currentUser || !getStoredToken()) ? (
+          <div className="ab-container ab-page-shell" style={{ paddingTop: 48, paddingBottom: 72 }}>
+            <div className="ab-empty-results">
+              <h3>
+                Log in to access your{' '}
+                {activePage === 'wishlists'
+                  ? 'Wishlists'
+                  : activePage === 'trips'
+                  ? 'Trips'
+                  : 'Cost & budget'}
+              </h3>
+              <p>Sign in or create an account to save places, manage reservations, and track travel costs.</p>
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ab-btn-dark"
+                  onClick={() => {
+                    setPendingAuthAction({ type: 'page', page: activePage });
+                    openAuth('login');
+                  }}
+                >
+                  Log in or sign up
+                </button>
+                <button type="button" className="ab-btn-outline" onClick={resetToHome}>
+                  Back to Explore
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : activePage === 'wishlists' ? (
           <WishlistsPage
             allListings={catalog}
             savedIds={savedIds}
@@ -548,8 +607,10 @@ function AirbnbShell() {
             budget={budget}
             currency={currency}
             onUpdateBudget={(nextBudget) => {
-              if (!ensureAuthenticated('Please log in to save budget settings')) return;
-              updateBudget(nextBudget);
+              if (!ensureAuthenticated('Please log in to save budget settings')) {
+                return Promise.reject(new Error('Login required'));
+              }
+              return updateBudget(nextBudget);
             }}
             onSettleBalance={(tripId, details) => {
               if (!ensureAuthenticated('Please log in to complete payment')) {
@@ -636,10 +697,16 @@ function AirbnbShell() {
         currentUser={currentUser}
         onExplore={resetToHome}
         onWishlists={() => {
+          if (!ensureAuthenticated('Please log in to view your wishlists', { type: 'page', page: 'wishlists' })) {
+            return;
+          }
           setActivePage('wishlists');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onTrips={() => {
+          if (!ensureAuthenticated('Please log in to view your trips', { type: 'page', page: 'trips' })) {
+            return;
+          }
           setActivePage('trips');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -754,6 +821,16 @@ function AirbnbShell() {
                 toggleSave(action.id, showToast);
               } else if (action.type === 'wishlist' && action.item) {
                 setWishlistTarget(action.item);
+              } else if (action.type === 'page' && action.page) {
+                setActivePage(action.page);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } else if (action.type === 'modal' && action.modal) {
+                setActiveModal(action.modal);
+              } else if (action.type === 'message' && action.listing) {
+                const threadId = `thread-${action.listing.id}`;
+                setSelectedListing(null);
+                setActiveThreadId(threadId);
+                setActiveModal('messages');
               }
             }
           }}

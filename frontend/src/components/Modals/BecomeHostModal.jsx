@@ -172,7 +172,22 @@ export function BecomeHostModal({
                 </div>
               </div>
             )}
-            {myListings.length === 0 ? (
+            {!currentUser || !getStoredToken() ? (
+              <div className="ab-saved-empty" style={{ padding: '18px 0' }}>
+                <p className="ab-filter-sub">Log in to view and manage your hosted listings.</p>
+                <button
+                  type="button"
+                  className="ab-btn-dark"
+                  style={{ marginTop: 10 }}
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth('login');
+                  }}
+                >
+                  Log in
+                </button>
+              </div>
+            ) : myListings.length === 0 ? (
               <p className="ab-filter-sub">You haven&apos;t published any homes yet.</p>
             ) : (
               <div className="ab-help-topics">

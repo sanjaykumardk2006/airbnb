@@ -285,7 +285,7 @@ export function CheckoutModal({
               )}
               <div>
                 <span>Free cancellation</span>
-                <strong>Before 10 Dec 2026</strong>
+                <strong>Up to 24 hours before check-in</strong>
               </div>
             </div>
             <button type="button" className="ab-rausch-cta" onClick={onClose}>
@@ -299,12 +299,17 @@ export function CheckoutModal({
                 <h3>Your trip</h3>
                 <div className="ab-checkout-trip-row">
                   <div>
-                    <strong>Dates</strong>
+                    <strong>{listing.pillar === 'homes' ? 'Dates' : 'Schedule'}</strong>
                     <p>
-                      {checkInLabel && checkOutLabel
-                        ? `${checkInLabel} – ${checkOutLabel}`
-                        : listing.dateLabel}{' '}
-                      ({nights} night{nights > 1 ? 's' : ''})
+                      {listing.pillar === 'homes'
+                        ? `${
+                            checkInLabel && checkOutLabel
+                              ? `${checkInLabel} – ${checkOutLabel}`
+                              : listing.dateLabel
+                          } (${nights} night${nights > 1 ? 's' : ''})`
+                        : `${listing.dateLabel || 'Flexible slot'} · ${guests} ${
+                            listing.priceUnit || 'guest'
+                          }${guests > 1 ? 's' : ''}`}
                     </p>
                   </div>
                 </div>

@@ -14,17 +14,18 @@ export function ReportListingModal({ listing, onClose, onShowToast }) {
   const [reason, setReason] = useState(REPORT_REASONS[0]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   async function handleSubmit(e) {
     e.preventDefault();
+    setError('');
     setSubmitting(true);
     try {
       const res = await listingsApi.report(listing.id, { reason, details: notes });
       onShowToast(`Report #${res.report?.id?.slice(-4) || ''} submitted for ${listing.title}.`);
       onClose();
-    } catch {
-      onShowToast(`Thank you — report recorded for ${listing.title}.`);
-      onClose();
+    } catch (err) {
+      setError(err.message || 'Unable to submit report. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -36,6 +37,12 @@ export function ReportListingModal({ listing, onClose, onShowToast }) {
         <p className="ab-filter-sub" style={{ marginTop: 0 }}>
           This won&apos;t be shared with the host.
         </p>
+
+        {error && (
+          <div className="ab-auth-error" role="alert" style={{ marginBottom: 12 }}>
+            {error}
+          </div>
+        )}
 
         <div className="ab-pay-methods">
           {REPORT_REASONS.map((r) => (
@@ -61,7 +68,7 @@ export function ReportListingModal({ listing, onClose, onShowToast }) {
             onChange={(e) => setNotes(e.target.value)}
             style={{
               border: '1px solid var(--border-medium)',
-              borderRadius: '8px',
+              borderRadius: 8,
               padding: '10px 12px',
               resize: 'vertical',
             }}

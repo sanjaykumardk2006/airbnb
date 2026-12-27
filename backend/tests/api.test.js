@@ -74,10 +74,17 @@ test('health, listings filters, malformed input validation, and central error sh
 test('auth lifecycle, private route protection, host ownership, and end-to-end payment booking', async () => {
   const ctx = await startEphemeralServer();
   try {
-    // Unauthenticated access to private route must return 401
+    // Unauthenticated access to private route or listing report must return 401
     const unauth = await jsonReq(ctx.baseUrl, '/api/user/trips');
     assert.equal(unauth.status, 401);
     assert.equal(unauth.data.ok, false);
+
+    const unauthReport = await jsonReq(ctx.baseUrl, '/api/listings/blr-1/report', {
+      method: 'POST',
+      body: { reason: 'It is inaccurate' },
+    });
+    assert.equal(unauthReport.status, 401);
+    assert.equal(unauthReport.data.ok, false);
 
     const runTag = crypto.randomUUID().slice(0, 8);
     const ephemeralPass = `Ephem#${runTag}99`;
